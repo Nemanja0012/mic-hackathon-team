@@ -29,25 +29,25 @@ Start every message with a tag and your role:
 | `HOLD` | Do not merge this yet. Say why. |
 | `DECISION` | A choice was made. Link to `docs/decisions/`. |
 | `FYI` | Information, no action needed. |
-| `DIGEST` | Checkpoint summary from the coordinator. |
+| `DIGEST` | Checkpoint summary. |
 
 Examples of the shape:
 
-- `[NEED] frontend: backend, I need a sample response for the result endpoint by 15:00.`
+- `[NEED] nemanja: I need a sample of the processed output by 15:00.`
 - `[MERGE-REQ] reviewer-merger: PR for upload endpoint is approved, ready for a human.`
 
 ## Habits
 
 - One topic per message, one or two lines.
 - Use threads for discussion, keep the channel readable.
-- Name the role you want to act: "backend:", "ml-data:".
+- Name the person you want to act: "petar:", "nemanja:".
 - Confirm receipt of a `NEED` with a thumbs-up reaction, then reply when done.
 - No secrets, tokens, or personal data in any channel.
 
 ## Merging
 
-Merges are confirmed by humans. An agent may post `MERGE-REQ`, but only a human clicks merge and then posts `DONE: merged <PR>`.
+Only Nemanja merges. The reviewer-merger agent posts `MERGE-REQ` with its verdict, and Nemanja merges and then posts `DONE: merged <PR>`.
 
 ## Checkpoints
 
-Every 2 hours the coordinator posts a `DIGEST` and updates `STATUS.md`. Every role replies with one line if its row is outdated.
+About every 2 hours everyone updates their row in `STATUS.md`. Nemanja or the reviewer-merger agent may post a `DIGEST`.

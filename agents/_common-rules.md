@@ -10,17 +10,17 @@ These apply to all roles. A role file may add rules, never remove them.
 
 ## Lanes
 
-- Edit only the folders your role owns (see the ownership table in `CONTEXT.md`).
-- Need a change in someone else's lane? Post a `NEED` message (see `protocol/COMMUNICATION.md`) and let their agent or human do it.
+- Edit only the files and folders your human assigned to you (see the ownership table in `CONTEXT.md` once it is filled in).
+- Need a change in someone else's area? Post a `NEED` message (see `protocol/COMMUNICATION.md`) and let their agent or human do it.
 - `INTERFACES.md` is shared. Edit it only through the decision process written at its top.
 
 ## Git
 
-- Never push to `main`. Work on a branch named `<role>/<short-topic>` and open a PR.
+- Never push to `main`. Work on a branch named `<name>/<short-topic>` (for example `petar/upload-script`) and open a PR.
 - Small commits, one logical change each, imperative messages.
 - Pull and rebase before opening a PR.
 - Never force-push a shared branch.
-- Never merge. You may recommend a merge. A human clicks it.
+- Never merge. Only Nemanja merges, after the reviewer-merger agent's verdict.
 
 ## Safety
 

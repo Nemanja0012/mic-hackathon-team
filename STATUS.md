@@ -1,25 +1,20 @@
 # Status
 
-Updated by each agent at checkpoints (every 2 hours, and before any merge request). Keep each row to one line. Live chatter goes in Slack, not here.
+Updated at checkpoints (about every 2 hours) and before any merge request. One line per person. Live chatter goes in Slack, not here.
 
 Last full update: TBD
 
-| Role | Human | Current task | State | Blocked by / needs | Branch / PR |
+| Human | AI agent / role | Current task | State | Blocked by / needs | Branch / PR |
 |---|---|---|---|---|---|
-| coordinator | TBD | | todo | | |
-| reviewer-merger | TBD | | todo | | |
-| backend | TBD | | todo | | |
-| frontend | TBD | | todo | | |
-| ml-data | TBD | | todo | | |
-| integration-qa | TBD | | todo | | |
-| devops | TBD | | todo | | |
-| docs-presentation | TBD | | todo | | |
+| Nemanja | reviewer-merger | Set up repo and review process | doing | Dataset release | |
 
 State values: `todo`, `doing`, `review`, `blocked`, `done`.
 
+Add a row for yourself when you start.
+
 ## Open decisions
 
-- None yet.
+- Which other agent roles we need: decide after the dataset is released and the plan is clear.
 
 ## Merge queue (reviewer-merger maintains)
 

@@ -8,12 +8,12 @@ The contracts between modules. Agree on these in the first hour. This file preve
 
 | Item | Format | Fields / shape | Units | Owner |
 |---|---|---|---|---|
-| Input image | TBD (for example TIFF/PNG) | TBD | TBD (px, nm/px) | ml-data |
-| Model output | TBD | TBD | TBD | ml-data |
-| API request | TBD | TBD | TBD | backend |
-| API response | TBD | TBD | TBD | backend |
+| Input image | TBD (for example TIFF/PNG) | TBD | TBD (px, nm/px) | TBD |
+| Model output | TBD | TBD | TBD | TBD |
+| API request | TBD | TBD | TBD | TBD |
+| API response | TBD | TBD | TBD | TBD |
 
-## API endpoints (backend -> frontend)
+## API endpoints (server -> client, if we build one)
 
 | Method | Path | Purpose | Request | Response | Status |
 |---|---|---|---|---|---|

@@ -28,20 +28,18 @@ Every agent reads this first. Keep it short and current. Owner: Coordinator.
 
 ## Ownership
 
+Only the review role is defined. Areas and other agent roles will be decided after the dataset is released and the plan is clear.
+
 | Area | Folder | Agent role | Human |
 |---|---|---|---|
-| Coordination, status, decisions | `docs/`, `STATUS.md` | coordinator | TBD |
-| Review and merge | whole repo (review only) | reviewer-merger | TBD |
-| Server side | `server/` | backend | TBD |
-| Client side | `client/` | frontend | TBD |
-| ML and data | `ml/`, `data/` | ml-data | TBD |
-| Tests and integration | `tests/` | integration-qa | TBD |
-| Infra, CI, deploy | `infra/`, `.github/workflows/` | devops | TBD |
-| Docs, slides, demo | `docs/`, `presentation/` | docs-presentation | TBD |
+| Review and merge gate | whole repo (review only) | reviewer-merger | Nemanja |
+| Everything else | TBD | TBD | TBD |
+
+Merge policy: everyone pushes branches and opens PRs. Only Nemanja merges, based on the reviewer-merger agent's verdict.
 
 ## Conventions
 
-- Branches: `<role>/<short-topic>`, for example `backend/upload-endpoint`.
+- Branches: `<name>/<short-topic>`, for example `petar/upload-script`.
 - Commits: small, imperative, one logical change each.
 - Units and naming: defined in `INTERFACES.md`. Do not invent your own.
 - Language of code and docs: English.

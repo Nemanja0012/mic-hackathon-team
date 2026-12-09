@@ -4,16 +4,14 @@ This file is read automatically by many AI tools. If you are an AI agent working
 
 1. Read `agents/_common-rules.md`.
 2. Read `CONTEXT.md`, `INTERFACES.md`, and `STATUS.md`.
-3. Find your role. Your human will say something like "act as the backend agent". Read `agents/<role>.md` for that role (for example `agents/backend.md`).
-4. If no role has been named, ask your human which one before changing any file. Until then, work read-only.
+3. If your human names a role, read that role's file in `agents/`. Right now the only defined role is `reviewer-merger`.
+4. If no role is named, act as a contributor: follow the common rules, work on a branch, open a pull request. If you are unsure what to work on, ask your human before changing files.
 5. Follow `protocol/COMMUNICATION.md` for status updates.
-
-Available roles: `coordinator`, `reviewer-merger`, `backend`, `frontend`, `ml-data`, `integration-qa`, `devops`, `docs-presentation`.
 
 Core rules, repeated because they matter most:
 
-- Stay inside your role's folders.
+- Never push to `main`. Work on a branch and open a pull request.
+- Nemanja is the only person who merges. The reviewer-merger agent reviews and recommends.
 - Do not change `INTERFACES.md` without the decision process described in it.
-- Never commit secrets or large data files.
-- Recommend merges, never perform them. A human clicks merge.
+- Never commit secrets, personal data, or large data files.
 - When unsure, ask your human instead of guessing.

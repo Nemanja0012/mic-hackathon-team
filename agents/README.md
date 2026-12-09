@@ -1,28 +1,27 @@
 # Agents
 
-Each file here defines one role. They are plain markdown, so any AI tool can use them.
+Each file here defines one agent role. They are plain markdown, so any AI tool can use them.
 
-## Using one
+## Defined roles
 
-Tell your AI: "Read AGENTS.md and act as the **backend** agent." It will read the common rules, the project files, and `agents/backend.md`.
-
-## Roles
-
-| File | Role | One-line summary |
+| File | Role | Summary |
 |---|---|---|
-| `coordinator.md` | Coordinator | Keeps status, decisions, and the plan consistent. |
-| `reviewer-merger.md` | Reviewer / merger | Reviews every PR and recommends merges. Humans merge. |
-| `backend.md` | Backend | Server side: API, data handling, model serving. |
-| `frontend.md` | Frontend | Client side: UI, visualization, demo flow. |
-| `ml-data.md` | ML and data | Datasets, models, training, evaluation. |
-| `integration-qa.md` | Integration and QA | Tests, end-to-end checks, catches contract drift. |
-| `devops.md` | DevOps | Repo hygiene, CI, environments, deployment. |
-| `docs-presentation.md` | Docs and presentation | README, write-up, slides, demo script. |
+| `reviewer-merger.md` | Reviewer / merge gatekeeper | Reviews every PR and tells Nemanja what to merge. Never merges. |
 
-## Adding or changing a role
+More roles will be added after the dataset is released and the plan is clear.
 
-Copy `_template.md`, fill it in, add a row above and in the ownership table in `CONTEXT.md`. Announce it in the team channel.
+## Using a role
+
+Tell your AI: "Read AGENTS.md and act as the **reviewer-merger** agent."
+
+## Everyone else, for now
+
+Until a role exists for you, your AI follows `_common-rules.md` as a contributor: work on a branch, open a pull request, never push to `main`.
+
+## Adding a role later
+
+Copy `_template.md`, fill it in, add a row above, and open a PR. Because it touches `agents/`, it goes to Nemanja for a decision.
 
 ## Files starting with an underscore
 
-`_common-rules.md` and `_template.md` are not roles. Rules apply to everyone.
+`_common-rules.md` and `_template.md` are not roles. The rules apply to everyone.
