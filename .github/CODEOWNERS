@@ -1,0 +1,11 @@
+# Replace the placeholders with real GitHub usernames once roles are assigned.
+# Until then this file does nothing harmful. Uncomment and edit.
+#
+# /server/        @backend-human
+# /client/        @frontend-human
+# /ml/            @ml-human
+# /data/          @ml-human
+# /tests/         @qa-human
+# /infra/         @devops-human
+# /.github/       @devops-human
+# /INTERFACES.md  @reviewer-human @coordinator-human
