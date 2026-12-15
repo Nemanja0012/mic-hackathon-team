@@ -29,6 +29,26 @@ def _mlm3():
     return sem, S2_TASKS
 
 
+# Petar's stacks (Drive: dataset_prelim and images_S2-bcd, docs/EXPERIMENTS.md): the highest point, the lowest point and the
+# WD step in um, per task, exactly as he acquired them. S2-a: 6 frames at 0.5 x the measured depth of field (5.57 um).
+# Detector brightness and contrast 46 for S2-a (default 50/50 clipped 10.6% of the pixels, 46/46 clips 1.2%).
+# The S2-a range was read off seed 3 (top of the balls +12 um): check it on other practice seeds before trusting it.
+PETAR_STACK = {
+    "S2-a": {"top_um": 12.0, "bottom_um": -1.9332, "step_um": 2.7866, "brightness": 46.0, "contrast": 46.0},
+    "S2-b": {"top_um": 8.0, "bottom_um": -2.0, "step_um": 1.0},
+    "S2-c": {"top_um": 68.0, "bottom_um": -12.0, "step_um": 10.0},
+    "S2-d": {"top_um": 72.0, "bottom_um": -10.0, "step_um": 3.9},
+}
+
+
+def petar_wds_mm(task, wd0_m):
+    """WD list (mm), highest point first, of Petar's stack for this task."""
+    p = PETAR_STACK[task]
+    n = int(np.floor((p["top_um"] - p["bottom_um"]) / p["step_um"] + 0.05)) + 1     # the last frame reaches the bottom
+    heights = p["top_um"] - p["step_um"] * np.arange(n)
+    return [float((wd0_m - h * 1e-6) * 1e3) for h in heights]
+
+
 def plan_wds_mm(task, wd0_m, step_factor=1.0, heights_um=None):
     """WD list (mm), highest point first. One step is step_factor x the depth of field.
 
@@ -138,10 +158,15 @@ def _meta(s, task, frames, wd_list_mm, t0, detector="InLens"):
     }
 
 
-def setup_s2(s, detector="InLens"):
-    """Put the session at the task's imaging settings. Returns WD0 in m (near the stub surface)."""
+def setup_s2(s, detector="InLens", petar=False):
+    """Put the session at the task's imaging settings. Returns WD0 in m (near the stub surface).
+    petar=True also sets the detector brightness and contrast Petar found (PETAR_STACK), where he found one."""
     sem, S2_TASKS = _mlm3()
     T = S2_TASKS[s.task]
+    if petar:
+        for key, name in (("brightness", "AP_BRIGHTNESS"), ("contrast", "AP_CONTRAST")):
+            if key in PETAR_STACK.get(s.task, {}):
+                s.twin.Set(name, PETAR_STACK[s.task][key])
     store = ["1024 * 768", "512 * 384", "2048 * 1536"][T["store"]]
     s.twin.Set("DP_IMAGE_STORE", store)
     s.twin.Set("AP_MAG", T["mag"])
