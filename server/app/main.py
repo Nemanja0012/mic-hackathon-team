@@ -166,7 +166,7 @@ def job_status(job_id: str):
     if state["status"] == "done" and state["kind"] == "s2" and "height_um.npy" in state.get("files", []):
         out = jobs.job_dir(job_id) / "out"
         r = {"height_um": maps.range_of(out / "height_um.npy", 4), "wd_mm": maps.range_of(out / "focus_wd_mm.npy", 6),
-             "wd_levels": maps.wd_legend(out / "focus_wd_mm.npy") if (out / "focus_wd_mm.npy").is_file() else None}
+             "wd_levels": maps.wd_legend(out / "focus_wd_mm.npy", maps.frame_wds_of_job(out)) if (out / "focus_wd_mm.npy").is_file() else None}
         pub = {**pub, "color_ranges": {k: v for k, v in r.items() if v}}
     return pub
 
@@ -182,7 +182,8 @@ def _done_s2_out(job_id: str):
 
 @app.get("/api/jobs/{job_id}/wd_preview.png")
 def job_wd_preview(job_id: str):
-    png = maps.wd_preview_png(_done_s2_out(job_id))
+    out = _done_s2_out(job_id)
+    png = maps.wd_preview_png(out, maps.frame_wds_of_job(out))
     if png is None:
         raise _error(404, "this job has no working-distance map")
     return FileResponse(png, headers=CACHE_HEADERS)

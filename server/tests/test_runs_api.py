@@ -181,3 +181,23 @@ def test_wd_map_is_discrete_one_colour_per_working_distance(client, runs_env):
     colours = {tuple(c) for c in img.reshape(-1, 3)}
     assert len(colours) == 4                                              # exactly one colour per level
     assert all(img[i, j].tolist() == img[0, j].tolist() for i in range(4) for j in range(6) if wd[i, j] == wd[0, j])
+
+
+def test_legend_lists_every_recorded_frame_and_marks_unused_ones(client, runs_env):
+    import io
+    import numpy as np
+    from PIL import Image
+    rid = make_run(runs_env)
+    rd = next(runs_env.rglob("run.json")).parent
+    stack = [5.80, 5.81, 5.82, 5.83, 5.84]                       # five frames recorded, the map only uses three
+    frames = [{"file": f"f{i}.png", "wd_mm": w} for i, w in enumerate(stack)] + [{"file": "scored.png", "wd_mm": 5.82}]
+    (rd / "meta.json").write_text(json.dumps({"frames": frames}))   # the last entry is the scored grab, not the stack
+    np.save(rd / "result" / "height_um.npy", np.zeros((4, 6), np.float32))
+    np.save(rd / "result" / "focus_wd_mm.npy", np.array([5.81, 5.82, 5.83] * 8, np.float32).reshape(4, 6))
+    lv = client.get(f"/api/runs/{rid}").json()["color_ranges"]["wd_levels"]
+    assert [l["mm"] for l in lv] == stack
+    assert [l["share"] > 0 for l in lv] == [False, True, True, True, False]
+    assert abs(sum(l["share"] for l in lv) - 1.0) < 1e-3
+    img = np.array(Image.open(io.BytesIO(client.get(f"/api/runs/{rid}/wd_preview.png").content)).convert("RGB"))
+    assert len({tuple(c) for c in img.reshape(-1, 3)}) == 3
+    assert {tuple(c) for c in img.reshape(-1, 3)} <= {tuple(int(l["color"][i:i + 2], 16) for i in (1, 3, 5)) for l in lv}
