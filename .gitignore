@@ -42,3 +42,7 @@ Thumbs.db
 
 # Notebooks
 .ipynb_checkpoints/
+
+# Server job storage
+server/data/
+.venv/
