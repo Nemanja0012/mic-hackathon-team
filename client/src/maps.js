@@ -25,10 +25,12 @@ export function heightLegend(ranges) {
 }
 
 export function wdLegend(ranges) {
-  const r = ranges && ranges.wd_mm;
-  if (!r) return legend(MAGMA, ["near", "", "", "", "far"], "Colour is the working distance of the frame each pixel is in focus in.");
-  return legend(MAGMA, ticks(r[0], r[1]).map((v) => v.toFixed(4) + " mm"),
-    "Working distance at which each pixel is in focus, as the instrument reports it (1st to 99th percentile). Dark is a short distance, which is a high point. Bright is a long distance, which is a low point.");
+  const lv = ranges && ranges.wd_levels;
+  if (!lv || !lv.length) return `<div class="legend"><p class="hint">No working distance legend for this run.</p></div>`;
+  // One colour per working distance (one per recorded frame). Short distance = high point, long = low point.
+  const swatches = lv.map((l) => `<li><span class="swatch" style="background:${l.color}"></span>${l.mm.toFixed(4)} mm</li>`).join("");
+  return `<div class="legend"><ul class="swatches">${swatches}</ul>
+    <p class="hint">Each colour is one working distance, the frame the pixel is in focus in, as the instrument reports it. Listed from the shortest distance (highest points) to the longest (lowest points). Neighbouring distances get very different colours on purpose.</p></div>`;
 }
 
 export function errorLegend(lim) {
