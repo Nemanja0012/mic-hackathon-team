@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, jobs, mock
+from . import config, jobs, maps, mock
 from .ply import decimate_to, read_ply, write_ply
 
 EXAMPLES = {
@@ -58,7 +58,15 @@ def _load_frames(root: Path, meta: dict):
     return [np.array(Image.open(root / f["file"]).convert("L")) for f in meta["frames"]]
 
 
-def _run_s2(state, out: Path, input_root: Path | None, timings: dict) -> bool:
+def _example_input(state) -> Path | None:
+    """The frame folder of a real example (EXAMPLE_S2_DIR), or None: the example is then a mock."""
+    if state["kind"] != "s2" or not config.EXAMPLE_S2_DIR:
+        return None
+    d = Path(config.EXAMPLE_S2_DIR)
+    return d if (d / "meta.json").is_file() else None
+
+
+def _run_s2(state, out: Path, input_root: Path | None, timings: dict) -> tuple[bool, list]:
     from PIL import Image
     seed = EXAMPLES.get(state["source"].get("name"), {}).get("seed", 3)
     mod = _import_reconstruction("s2") if input_root else None
@@ -75,17 +83,17 @@ def _run_s2(state, out: Path, input_root: Path | None, timings: dict) -> bool:
     frames = _load_frames(input_root, meta)
     timings["load_s"] = round(time.perf_counter() - t, 3)
     t = time.perf_counter()
-    res = mod.reconstruct(frames, meta)  # TODO: pass state["params"] once the contract has a params argument
+    res = mod.reconstruct(frames, meta, state.get("params"))   # the names are those of reconstruction.s2.PARAMS
     timings["reconstruct_s"] = round(time.perf_counter() - t, 3)
     Image.fromarray(res["image"]).save(out / "all_in_focus.png", compress_level=1)
-    Image.fromarray(mock.colour_preview(res["height_um"])).save(out / "height_preview.png", compress_level=1)
+    Image.fromarray(maps.height_rgb(res["height_um"])).save(out / "height_preview.png", compress_level=1)
     np.save(out / "height_um.npy", res["height_um"])
     np.save(out / "focus_wd_mm.npy", res["focus_wd_mm"])
     (out / "frame_wds.json").write_text(json.dumps([f["wd_mm"] for f in meta["frames"]]))   # for the legend
     return False, ["all_in_focus.png", "height_preview.png", "height_um.npy", "focus_wd_mm.npy"]
 
 
-def _run_s3(state, out: Path, input_root: Path | None, timings: dict):
+def _run_s3(state, out: Path, input_root: Path | None, timings: dict) -> tuple[bool, list]:
     seed = EXAMPLES.get(state["source"].get("name"), {}).get("seed", 3)
     lod = state["params"]["lod_faces"]
     mod = _import_reconstruction("s3") if input_root else None
@@ -131,12 +139,14 @@ def run_job(job_id: str) -> None:
             t = time.perf_counter()
             input_root = safe_extract(d / "input.zip", d / "input")
             timings["extract_s"] = round(time.perf_counter() - t, 3)
+        elif state["source"]["type"] == "example":
+            input_root = _example_input(state)
         run = _run_s2 if state["kind"] == "s2" else _run_s3
         t0 = time.perf_counter()
         is_mock, files = run(state, out, input_root, timings)
         timings["total_s"] = round(time.perf_counter() - t0, 3)
         state.update(status="done", mock=is_mock, files=files, timings=timings, finished=jobs.now_iso())
-        if input_root:
+        if state["source"]["type"] == "upload":
             shutil.rmtree(d / "input", ignore_errors=True)  # keep disk use down: the zip stays, frames go
     except Exception as e:  # noqa: BLE001 - the user gets the message, the log gets the rest
         import traceback

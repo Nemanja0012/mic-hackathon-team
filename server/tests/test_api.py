@@ -20,9 +20,11 @@ def wait_done(client, job_id, timeout=60):
     raise AssertionError("job did not finish")
 
 
-def frame_set_zip(kind="focus_stack", n=3, folder=True):
+def frame_set_zip(kind="focus_stack", n=3, folder=True, wds=None):
+    wds = wds if wds is not None else [5.0 + i * 0.002 for i in range(n)]
+    n = len(wds)
     meta = {"kind": kind, "task": "S2-a", "seed": 3, "image_size": [256, 192],
-            "frames": [{"file": f"frames/{i:03d}.png", "wd_mm": 5.0 + i * 0.002} for i in range(n)]}
+            "frames": [{"file": f"frames/{i:03d}.png", "wd_mm": w} for i, w in enumerate(wds)]}
     buf = io.BytesIO()
     prefix = "set/" if folder else ""
     with zipfile.ZipFile(buf, "w") as zf:
@@ -74,10 +76,33 @@ def test_upload_s2_dedupe_and_params(client):
     r2 = client.post("/api/jobs", data={"kind": "s2"}, files={"file": ("b.zip", z)})
     assert r1.json() == r2.json()  # same content, same job, whatever the file name
     s = wait_done(client, r1.json()["job_id"])
-    assert s["status"] == "done" and s["params"]["focus_window"] == 25
-    r3 = client.post("/api/jobs", data={"kind": "s2", "params": json.dumps({"focus_window": 31})}, files={"file": ("a.zip", z)})
+    assert s["status"] == "done" and s["mock"] is False and s["params"]["window_px"] == 21, s
+    r3 = client.post("/api/jobs", data={"kind": "s2", "params": json.dumps({"window_px": 31, "smooth": False})},
+                     files={"file": ("a.zip", z)})
     assert r3.json()["job_id"] != r1.json()["job_id"]
-    assert wait_done(client, r3.json()["job_id"])["params"]["focus_window"] == 31
+    s3 = wait_done(client, r3.json()["job_id"])
+    assert s3["status"] == "done" and s3["params"]["window_px"] == 31 and s3["params"]["smooth"] is False
+
+
+def test_s2_defaults_are_petars():
+    """The web app defaults must stay Petar's tuned values (reconstruction.s2.PARAMS), under the same names."""
+    from app.params import PARAMS
+    from app import pipeline
+    s2 = pipeline._import_reconstruction("s2")
+    for name, spec in PARAMS["s2"].items():
+        assert name in s2.PARAMS and spec["default"] == s2.PARAMS[name], name
+
+
+def test_s2_any_frame_count_and_spacing(client):
+    """Stacks differ per task (Petar: 5 to 22 frames, uneven after adaptive steps). All must reconstruct."""
+    for wds in ([5.0], [5.0, 5.003], [5.0, 5.001, 5.004, 5.005, 5.009], [5.0 + i * 0.0039 for i in range(22)]):
+        r = client.post("/api/jobs", data={"kind": "s2"}, files={"file": ("a.zip", frame_set_zip(wds=wds))})
+        s = wait_done(client, r.json()["job_id"])
+        assert s["status"] == "done" and s["mock"] is False, (len(wds), s)
+        wd = np.load(io.BytesIO(client.get(f"/api/jobs/{s['job_id']}/files/focus_wd_mm.npy").content))
+        assert np.abs(np.unique(wd)[:, None] - np.array(wds)[None]).min(1).max() < 1e-6   # only recorded distances
+        lv = s["color_ranges"]["wd_levels"]
+        assert [l["mm"] for l in lv] == sorted(round(w, 5) for w in wds)
 
 
 def test_upload_zip_without_folder(client):
@@ -93,7 +118,7 @@ def test_bad_requests(client):
         (dict(data={"kind": "s2", "detector": "xx"}, files={"file": ("a.zip", z)}), "detector must be"),
         (dict(data={"kind": "s2", "params": "{"}, files={"file": ("a.zip", z)}), "not valid JSON"),
         (dict(data={"kind": "s2", "params": '{"nope": 1}'}, files={"file": ("a.zip", z)}), "unknown parameter"),
-        (dict(data={"kind": "s2", "params": '{"focus_window": 4}'}, files={"file": ("a.zip", z)}), "between"),
+        (dict(data={"kind": "s2", "params": '{"window_px": 2}'}, files={"file": ("a.zip", z)}), "between"),
         (dict(data={"kind": "s2"}, files={"file": ("a.zip", b"not a zip")}), "not a zip"),
         (dict(data={"kind": "s3"}, files={"file": ("a.zip", z)}), "needs 'tilt_series'"),
         (dict(data={"kind": "s2"}), "bad request"),
@@ -115,7 +140,7 @@ def test_not_found_and_traversal(client):
 
 def test_params_schema(client):
     r = client.get("/api/params/s2").json()
-    assert r["detectors"] == ["il", "se", "both"] and "focus_window" in r["params"]
+    assert r["detectors"] == ["il", "se", "both"] and "window_px" in r["params"]
     assert client.get("/api/params/zz").status_code == 404
 
 
@@ -153,3 +178,35 @@ def test_job_list_shows_uploads_with_task_label_and_frames(client):
     assert any(j["job_id"] == ex_id and j["kind"] == "s2" and j["status"] == "done" for j in jobs)
     created = [j["created"] for j in jobs]
     assert created == sorted(created, reverse=True)                       # newest first
+
+
+def test_colours():
+    from app import maps
+    # working distance levels: ordered, shortest distance (highest) red, longest blue, all distinct
+    p = maps.palette(15).astype(int)
+    assert p[0][0] > p[0][2] and p[-1][2] > p[-1][0] and len({tuple(c) for c in p}) == 15
+    assert maps.palette(1).shape == (1, 3)
+    # height preview: coloured over the same range the legend reports, flat parts barely darkened
+    h = mock.height_map(256, 192, seed=1)
+    lo, hi = maps.height_range(h)
+    assert np.allclose([lo, hi], np.nanpercentile(h.astype(np.float64), [1, 99]))
+    flat = maps.height_rgb(np.zeros((8, 8)) + 1.0, 0.0, 2.0)
+    unshaded = maps.height_rgb(np.zeros((8, 8)) + 1.0, 0.0, 2.0, shade=False)
+    assert np.all(np.abs(flat.astype(int) - unshaded.astype(int) * 0.92) <= 2)
+    h[0, 0] = np.nan
+    assert maps.height_rgb(h)[0, 0].tolist() == [0, 0, 0]
+
+
+def test_example_uses_real_stack(client, tmp_path, monkeypatch):
+    """With EXAMPLE_S2_DIR set to a frame folder, the S2 example runs the real code on it, and the folder is kept.
+    Run in this process: the worker processes do not see a setting patched here."""
+    from app import config, jobs, pipeline
+    from app.params import validate_params
+    zipfile.ZipFile(io.BytesIO(frame_set_zip(folder=False))).extractall(tmp_path)
+    monkeypatch.setattr(config, "EXAMPLE_S2_DIR", str(tmp_path))
+    job_id = jobs.make_id("test-example", str(tmp_path))
+    jobs.create(job_id, "s2", "il", validate_params("s2", {}), {"type": "example", "name": "tin_balls_s2"})
+    pipeline.run_job(job_id)
+    s = jobs.read(job_id)
+    assert s["status"] == "done" and s["mock"] is False, s
+    assert (tmp_path / "meta.json").is_file() and (tmp_path / "frames").is_dir()

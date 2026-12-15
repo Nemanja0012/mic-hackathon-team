@@ -67,20 +67,21 @@ measure the plumbing, not the real reconstruction, which does not exist yet.
 
 ## Settings (environment variables)
 
-`SERVER_DATA_DIR`, `MAX_UPLOAD_MB`, `JOB_WORKERS`, `JOB_EXECUTOR` (`process` or `thread`), `JOB_TTL_HOURS`,
+`SERVER_DATA_DIR`, `EXAMPLE_S2_DIR`, `MAX_UPLOAD_MB`, `JOB_WORKERS`, `JOB_EXECUTOR` (`process` or `thread`), `JOB_TTL_HOURS`,
 `CORS_ORIGINS`.
 
-## Plugging in the real reconstruction
+## The real reconstruction
 
-`app/pipeline.py` imports `reconstruction.s2` and `reconstruction.s3` from the repo root, as in `INTERFACES.md`. If
-the module does not exist, the mock runs. If it exists, it is called with the uploaded frames. This path is written but
-**not tested**, because the modules do not exist yet. Two open points:
+`app/pipeline.py` imports `reconstruction.s2` (Petar's method, see `reconstruction/s2.py`) and calls
+`reconstruct(frames, meta, params)` with the uploaded frames. The S2 parameters of `GET /api/params/s2` are the keys of
+`reconstruction.s2.PARAMS` (`window_px`, `smooth`, `lam`, `sigma_i`) with his tuned defaults; a test keeps the two equal.
+Any frame count and uneven spacing work. `reconstruction.s3` does not exist yet, so S3 uploads are still a mock.
 
-1. `reconstruct` has no `params` argument in the contract, so the parameters are stored but not passed on yet.
-2. The detector choice `both` is stored in the job but nothing uses it yet.
+The S2 example runs the real code when `EXAMPLE_S2_DIR` names a frame folder (`meta.json` + `frames/`), else it is a
+mock. The S3 example is always a mock. The detector choice `both` is stored in the job but nothing uses it yet.
 
-## What is not done
+Colours (one place, `app/maps.py`): the height preview is viridis over the 1st to 99th percentile, the range the legend
+shows, shaded by slope. The working distance map has one turbo colour per recorded frame, red for the shortest distance
+(highest) to blue for the longest. Bench runs get the same height preview from the server, old runs included.
 
-- No authentication. Run it on a trusted network or behind the university proxy.
-- No progress percentage, only `queued`, `running`, `done`, `failed`.
-- Real-data timings. They come when we have data.
+Bump `PIPELINE_VERSION` in `app/config.py` whenever the output of a pipeline changes, or cached jobs come back.

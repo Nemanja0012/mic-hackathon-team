@@ -1,4 +1,4 @@
-"""Per-pixel maps of a reconstruction: working-distance preview, colour ranges and single-pixel values.
+"""Per-pixel maps of a reconstruction: height and working-distance previews, colour ranges and single-pixel values.
 
 A result folder holds height_um.npy and focus_wd_mm.npy (one value per pixel, see INTERFACES.md). This module
 turns them into what the viewer shows. It only reads the two npy files, so it works for old runs and jobs too.
@@ -11,28 +11,30 @@ from pathlib import Path
 
 import numpy as np
 
-# "magma", 9 stops. The height map is viridis, so the two maps are never mistaken for each other.
-MAGMA = ["#000004", "#180f3e", "#451077", "#721f81", "#b73779", "#f1605d", "#fd9567", "#fec98d", "#fcfdbf"]
+# Colour stops sampled from matplotlib (17 each), so the server needs no matplotlib.
+# Height: viridis (low = dark purple, high = yellow). Working distance: turbo, one step per recorded frame
+# (short distance = high point = red, long distance = low point = blue). The two never look alike.
+VIRIDIS = [[68, 1, 84], [72, 24, 106], [71, 45, 123], [66, 64, 134], [59, 82, 139], [51, 99, 141], [44, 114, 142],
+           [38, 130, 142], [33, 145, 140], [31, 160, 136], [40, 174, 128], [63, 188, 115], [94, 201, 98],
+           [132, 212, 75], [173, 220, 48], [216, 226, 25], [253, 231, 37]]
+TURBO = [[48, 18, 59], [64, 64, 162], [70, 107, 227], [66, 148, 255], [40, 188, 235], [24, 221, 194], [50, 242, 152],
+         [109, 254, 98], [164, 252, 60], [205, 236, 52], [238, 207, 58], [253, 172, 52], [251, 126, 33], [235, 80, 14],
+         [208, 47, 5], [169, 22, 1], [122, 4, 3]]
 
 
-def _rgb(h: str):
-    return [int(h[i:i + 2], 16) for i in (1, 3, 5)]
-
-
-_STOPS = np.array([_rgb(h) for h in MAGMA], dtype=np.float32)
+def _ramp(t, stops):
+    """RGB float of t in [0, 1] on a list of colour stops."""
+    st = np.asarray(stops, np.float32)
+    pos = np.linspace(0, 1, len(st))
+    return np.stack([np.interp(t, pos, st[:, c]) for c in range(3)], axis=-1)
 
 
 def palette(n):
-    """n colours that are easy to tell apart. Neighbouring levels jump by the golden angle in hue and alternate
-    between lighter and darker, so two frames next to each other never look alike. Returns uint8 (n, 3)."""
-    import colorsys
-    out = []
-    for i in range(n):
-        hue = (i * 0.61803398875) % 1.0
-        light = 0.50 if i % 2 == 0 else 0.68
-        r, g, b = colorsys.hls_to_rgb(hue, light, 0.85)
-        out.append([round(r * 255), round(g * 255), round(b * 255)])
-    return np.array(out, dtype=np.uint8)
+    """n ordered colours for the working distance levels, sorted by ascending distance. The shortest distance (the
+    highest point) is red, the longest (the lowest) blue, the steps in between follow turbo, so the map reads like a
+    stepped height map and neighbouring frames still differ. The darkest ends of turbo are left out. uint8 (n, 3)."""
+    t = np.full(1, 0.5) if n == 1 else 0.92 - 0.84 * np.arange(n) / (n - 1)
+    return np.round(_ramp(t, TURBO)).astype(np.uint8)
 
 
 def hexes(rgb):
@@ -91,14 +93,58 @@ def colour_levels(x, levels):
     return rgb
 
 
-def colour(x, lo, hi):
-    """RGB uint8 of x scaled to [lo, hi] on the magma stops. NaN is black."""
-    x = np.asarray(x, np.float64)
-    t = np.clip((x - lo) / max(hi - lo, 1e-12), 0, 1)
-    pos = np.linspace(0, 1, len(_STOPS))
-    rgb = np.stack([np.interp(t, pos, _STOPS[:, c]) for c in range(3)], axis=-1).astype(np.uint8)
-    rgb[~np.isfinite(x)] = 0
+def height_range(a):
+    """1st and 99th percentile of a height map: the range its preview is coloured with and the legend shows."""
+    a = np.asarray(a, np.float64)
+    if not np.isfinite(a).any():
+        return 0.0, 1.0
+    lo, hi = np.nanpercentile(a, [1, 99])
+    return float(lo), float(max(hi, lo + 1e-9))
+
+
+def hillshade(h):
+    """Soft shading from the slope of a height map, light from the upper left, as on a relief map. The height is
+    rescaled so the steepest 1% of slopes sit at about 55 degrees whatever the pixel size. Float (H, W), 0 to 1."""
+    h = np.nan_to_num(np.asarray(h, np.float32), nan=float(np.nanmedian(h)) if np.isfinite(h).any() else 0.0)
+    gy, gx = np.gradient(h)
+    s99 = float(np.percentile(np.hypot(gx, gy), 99)) or 1.0
+    gx, gy = gx * (1.5 / s99), gy * (1.5 / s99)
+    az, el = np.deg2rad(315.0), np.deg2rad(45.0)
+    # surface normal (-gx, -gy, 1) dotted with the light direction; image rows run downwards
+    lx, ly, lz = np.cos(el) * np.cos(az), -np.cos(el) * np.sin(az), np.sin(el)
+    return np.clip((-gx * lx - gy * ly + lz) / np.sqrt(1 + gx * gx + gy * gy), 0, 1)
+
+
+def height_rgb(h, lo=None, hi=None, shade=True):
+    """The height preview: viridis over [lo, hi] (default: 1st to 99th percentile), darkened on slopes facing away
+    from the light so the shape shows. A flat area keeps about 92% of its colour. NaN is black. uint8 RGB."""
+    h = np.asarray(h, np.float64)
+    if lo is None or hi is None:
+        lo, hi = height_range(h)
+    t = np.clip((h - lo) / max(hi - lo, 1e-12), 0, 1)
+    rgb = _ramp(np.nan_to_num(t), VIRIDIS)
+    if shade:
+        rgb *= (0.72 + 0.28 * hillshade(h))[..., None]
+    rgb = np.round(rgb).astype(np.uint8)
+    rgb[~np.isfinite(h)] = 0
     return rgb
+
+
+def height_preview_png(folder: Path, cache_name: str = "height_shaded.png") -> Path | None:
+    """Height preview of height_um.npy, written next to it on first use (old runs get the new colours too)."""
+    npy = folder / "height_um.npy"
+    if not npy.is_file():
+        return None
+    png = folder / cache_name
+    if png.is_file() and png.stat().st_mtime >= npy.stat().st_mtime:
+        return png
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.fromarray(height_rgb(np.asarray(load(npy), np.float64))).save(buf, format="PNG", compress_level=1)
+    tmp = png.with_suffix(".tmp")
+    tmp.write_bytes(buf.getvalue())
+    tmp.replace(png)
+    return png
 
 
 @lru_cache(maxsize=32)
@@ -118,11 +164,11 @@ def range_of(path: Path, digits: int):
         return None
     if not np.isfinite(a).any():
         return None
-    lo, hi = np.nanpercentile(a, [1, 99])
-    return [round(float(lo), digits), round(float(hi), digits)]
+    lo, hi = height_range(a)
+    return [round(lo, digits), round(hi, digits)]
 
 
-def wd_preview_png(folder: Path, all_wds=None, cache_name: str = "wd_frames.png") -> Path | None:
+def wd_preview_png(folder: Path, all_wds=None, cache_name: str = "wd_steps.png") -> Path | None:
     """Discrete colour preview of focus_wd_mm.npy (one colour per working distance), written next to it on first
     use. None if there is no such map."""
     npy = folder / "focus_wd_mm.npy"

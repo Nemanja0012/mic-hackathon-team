@@ -1,11 +1,16 @@
-"""Reconstruction parameters the web app may set. The client builds its form from GET /api/params/{kind}."""
+"""Reconstruction parameters the web app may set. The client builds its form from GET /api/params/{kind}.
+
+The S2 names are the keys of reconstruction.s2.PARAMS (Petar's method) and are passed to reconstruct() as they are.
+The defaults are his tuned values; tests/test_api.py checks they stay equal to reconstruction.s2.PARAMS. Only whole
+numbers and true/false, because that is what the client form takes."""
 from __future__ import annotations
 
 PARAMS = {
     "s2": {
-        "focus_window": {"type": "int", "default": 25, "min": 5, "max": 101, "label": "Focus window (px)"},
-        "median": {"type": "int", "default": 15, "min": 1, "max": 51, "label": "Median filter (px)"},
-        "subframe": {"type": "bool", "default": True, "label": "Sub-frame focus fit"},
+        "window_px": {"type": "int", "default": 21, "min": 3, "max": 101, "label": "Focus window (px)"},
+        "smooth": {"type": "bool", "default": True, "label": "Edge-aware smoothing of the height map"},
+        "lam": {"type": "int", "default": 30, "min": 0, "max": 1000, "label": "Smoothing strength"},
+        "sigma_i": {"type": "int", "default": 50, "min": 1, "max": 255, "label": "Image edges that stop smoothing (grey levels)"},
     },
     "s3": {
         "lod_faces": {"type": "int", "default": 150_000, "min": 10_000, "max": 2_000_000,

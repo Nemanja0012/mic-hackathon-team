@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .maps import height_rgb
 from .ply import decimate_to, write_ply
 
 
@@ -38,17 +39,6 @@ def all_in_focus(hm, seed=3):
     shade = 0.55 - 6.0 * (gx * 0.7 + gy * 0.7)
     img = shade + 0.25 * (hm / max(float(hm.max()), 1e-6)) + rng.normal(0, 0.04, hm.shape)
     return (np.clip(img, 0, 1) * 255).astype(np.uint8)
-
-
-_STOPS = np.array([[68, 1, 84], [59, 82, 139], [33, 145, 140], [94, 201, 98], [253, 231, 37]], dtype=np.float32)
-
-
-def colour_preview(hm):
-    """Viridis-like colouring of a height map (uint8 RGB)."""
-    lo, hi = float(np.nanmin(hm)), float(np.nanmax(hm))
-    t = (hm - lo) / max(hi - lo, 1e-9)
-    pos = np.linspace(0, 1, len(_STOPS))
-    return np.stack([np.interp(t, pos, _STOPS[:, c]) for c in range(3)], axis=-1).astype(np.uint8)
 
 
 def uv_sphere(centre, radius, n):
@@ -93,7 +83,7 @@ def write_s2(out_dir, size=(2048, 1536), seed=3):
     hm = height_map(w, h, seed)
     img = all_in_focus(hm, seed)
     Image.fromarray(img).save(out_dir / "all_in_focus.png", compress_level=1)
-    Image.fromarray(colour_preview(hm)).save(out_dir / "height_preview.png", compress_level=1)
+    Image.fromarray(height_rgb(hm)).save(out_dir / "height_preview.png", compress_level=1)
     np.save(out_dir / "height_um.npy", hm)
     np.save(out_dir / "focus_wd_mm.npy", (5.0 - hm * 1e-3).astype(np.float32))
     return ["all_in_focus.png", "height_preview.png", "height_um.npy", "focus_wd_mm.npy"]
