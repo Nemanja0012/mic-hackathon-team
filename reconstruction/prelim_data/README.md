@@ -31,3 +31,13 @@ and costs 2.5x the instrument time. The weak spot is the large smooth ball tops 
 
 ## Where the frames are
 The frames and `truth/` (about 55 MB) are NOT in git: they are on the shared Drive (link in Slack). Put them next to each `meta.json` to get the full frame sets.
+
+## Script
+
+`reconstruction/s2_depth_from_focus.py` turns a frame set into the all-in-focus image, the working-distance map and the height map (no microscope needed):
+
+```
+python reconstruction/s2_depth_from_focus.py <set_folder> --out <out_folder> [--truth <set_folder>/truth/height_um.npz]
+```
+
+It is a command-line script, not the `reconstruction/s2.py::reconstruct(frames, meta)` function from `INTERFACES.md`. Wrapping it in that signature is the next step.
