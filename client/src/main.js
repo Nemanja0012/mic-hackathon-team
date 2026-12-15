@@ -3,16 +3,20 @@
 import "./style.css";
 import { health } from "./api.js";
 import { showStart } from "./start.js";
+import { showResults } from "./results.js";
 
 const app = document.getElementById("app");
 
+let dispose = null; // stops polling and frees the 3D viewer of the screen being left
+
 function route() {
+  if (dispose) { dispose(); dispose = null; }
   const hash = location.hash.replace(/^#/, "") || "/";
   const job = hash.match(/^\/job\/([A-Za-z0-9]+)$/);
   if (hash === "/settings") {
     app.innerHTML = '<div class="box">The settings screen is not built yet.</div>';
   } else if (job) {
-    app.innerHTML = '<div class="box">The results screen is not built yet. Job: ' + job[1] + "</div>";
+    dispose = showResults(app, job[1]);
   } else {
     showStart(app);
   }

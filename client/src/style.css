@@ -17,3 +17,7 @@ main { max-width: 56rem; margin: 1rem auto; padding: 0 1rem; }
 .mock { background: #fff3cd; border: 1px solid #e0b000; padding: 0.4rem 0.8rem; font-weight: bold; margin-bottom: 1rem; }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 .hint { color: #666; font-size: 0.85rem; }
+.panels { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.panels img { width: 100%; height: auto; display: block; image-rendering: pixelated; }
+.stage { width: 100%; height: 480px; }
+.stage canvas { width: 100%; height: 100%; display: block; }
