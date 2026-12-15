@@ -31,6 +31,12 @@ address and the password. If you were not given them, post `NEED` there.
 4. To point an AI agent at a twin instead of a script, add its MCP address as an HTTP MCP server with the
    same basic-auth credentials in the `Authorization` header. Ask in Slack for the exact command if you need it.
 
+## The web app
+
+If the server was set up with `WEBAPP=1`, the team web app runs at `https://app.<domain>` (ask in Slack for the
+address). It uses the same login. Upload a frame set or run an example. Until the real reconstruction code exists,
+results are labelled mock. Details: `infra/sem-server/README.md`, section "Web app".
+
 ## Rules
 
 - Do not use `ground_truth` / `last_truth` / the twin's `/truth` endpoint inside code that is meant to be scored.
