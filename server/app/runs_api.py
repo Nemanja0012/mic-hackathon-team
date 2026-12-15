@@ -1,12 +1,16 @@
 """Bench routes (docs/decisions/0003, section 5): list solvers, start a run, list runs, read a run and its files.
 
-Additive: a separate router, no change to the job endpoints. Runs go through the server's worker pool, one heavy run
-at a time (a lock-free queue of width one: a second start waits as `queued`)."""
+Additive: a separate router, no change to the job endpoints. Runs go through their own worker pool of width one, so a
+long run never blocks uploaded jobs (the job pool) and a second start waits as `queued`. At most BENCH_MAX_ACTIVE_RUNS
+runs may be queued or running at once (default 5): more starts are answered with 429."""
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
+from concurrent.futures import ProcessPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -16,7 +20,9 @@ from pydantic import BaseModel, Field
 from . import config
 
 router = APIRouter()
-_bench_lock = None          # one heavy run at a time, across worker processes: a file lock in the runs folder
+MAX_ACTIVE_RUNS = int(os.environ.get("BENCH_MAX_ACTIVE_RUNS", "5"))
+STALE_AFTER_S = 2 * 3600    # a queued or running record older than this is not counted (a crash left it behind)
+_pool_lock = threading.Lock()
 
 
 def _bench():
@@ -25,6 +31,52 @@ def _bench():
         sys.path.insert(0, root)
     from bench import registry, report, run
     return registry, report, run
+
+
+def bench_pool(app) -> ProcessPoolExecutor:
+    """The bench's own pool, one process wide. Made on first use."""
+    with _pool_lock:
+        if getattr(app.state, "bench_pool", None) is None:
+            app.state.bench_pool = ProcessPoolExecutor(max_workers=1)
+        return app.state.bench_pool
+
+
+def shutdown_bench_pool(app) -> None:
+    pool = getattr(app.state, "bench_pool", None)
+    if pool is not None:
+        pool.shutdown(wait=False, cancel_futures=True)
+        app.state.bench_pool = None
+
+
+def recover_interrupted() -> int:
+    """At startup no run can still be alive: mark every queued or running record as failed. Returns how many."""
+    _, report, run = _bench()
+    n = 0
+    for info in report.load_runs(run.runs_dir(), None, None):
+        if info.get("status") in ("queued", "running"):
+            d = run.run_dir_of(info["run_id"])
+            if d is None:
+                continue
+            info.update(status="failed", error="interrupted by a server restart", finished=run.now_iso())
+            run.write_run(d, info)
+            n += 1
+    return n
+
+
+def active_runs() -> int:
+    """Runs that are queued or running and recent enough to be real."""
+    _, report, run = _bench()
+    now = datetime.now(timezone.utc)
+    n = 0
+    for info in report.load_runs(run.runs_dir(), None, None):
+        if info.get("status") not in ("queued", "running"):
+            continue
+        try:
+            age = (now - datetime.fromisoformat(info["created"])).total_seconds()
+        except (KeyError, TypeError, ValueError):
+            age = 0.0
+        n += age < STALE_AFTER_S
+    return n
 
 
 def run_job(run_dir: str) -> None:
@@ -58,11 +110,14 @@ def solvers():
 @router.post("/api/runs/start")
 def start(req: StartRequest, request: Request):
     registry, _, run = _bench()
+    if active_runs() >= MAX_ACTIVE_RUNS:
+        raise _err(429, "%d runs are already queued or running (the limit is %d). Wait for one to finish."
+                   % (active_runs(), MAX_ACTIVE_RUNS))
     try:
         d = run.prepare_run(req.solver, req.task, req.seed, req.params)
     except ValueError as e:
         raise _err(400, str(e))
-    request.app.state.pool.submit(run_job, str(d))
+    bench_pool(request.app).submit(run_job, str(d))
     return {"run_id": run.read_run(d)["run_id"]}
 
 

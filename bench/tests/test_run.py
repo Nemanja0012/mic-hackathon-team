@@ -51,6 +51,13 @@ def test_bad_requests(fake_backend):
         run.prepare_run("../x", "S2-a", 3)
 
 
+def test_only_practice_seeds(fake_backend):
+    for bad in (1000, 5000, -1):
+        with pytest.raises(ValueError, match="practice seed"):
+            run.prepare_run("fake_s2", "S2-a", bad)
+    run.prepare_run("fake_s2", "S2-a", 999)               # the last practice seed is fine
+
+
 def test_seed_sets_and_run_id():
     assert run.parse_seeds("smoke") == [3] and run.parse_seeds("dev") == [0, 1, 2, 3, 4]
     assert run.parse_seeds("holdout") == list(range(500, 510))
