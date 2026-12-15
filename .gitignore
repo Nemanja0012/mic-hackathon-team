@@ -16,6 +16,9 @@ ml/artifacts/
 *.pt
 *.pth
 *.onnx
+*.npy
+*.npz
+*.ply
 *.tif
 *.tiff
 *.zip

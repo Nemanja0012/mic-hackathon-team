@@ -4,7 +4,7 @@ Private while we do R&D. Public after the event (see `docs/PUBLIC_CHECKLIST.md` 
 
 ## How this repo works
 
-Eight people, each with an AI agent of their choice. Agents are defined as plain files in `agents/`. So far only one role exists: **reviewer-merger**. Other roles will be decided once we have the dataset and a plan.
+Seven people, each with an AI agent of their choice. Roles are plain files in agents/. New here? Read docs/START_HERE.md.
 
 To use the repo:
 
@@ -28,7 +28,7 @@ Everyone works on branches. Nobody pushes to `main`. The reviewer-merger agent r
 | `docs/` | Decisions log and the pre-public checklist. |
 | `.github/` | PR template, code owners, Copilot pointer. |
 
-Code folders (`server/`, `client/`, `ml/`, `data/`, `tests/`, `infra/`) get created once the stack is agreed. See `CONTEXT.md`.
+Code folders: acquisition/, reconstruction/, client/, server/. Create yours when you first need it.
 
 ## Rules in one line
 

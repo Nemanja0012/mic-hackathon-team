@@ -44,3 +44,9 @@ These apply to all roles. A role file may add rules, never remove them.
 ## Handoff
 
 End every session with: what is done, what is half-done, what the next agent or human must do first.
+
+## How to talk and write
+
+- Follow `docs/WRITING_STYLE.md`. No emojis, no em dashes.
+- Before writing code: explain the idea, give a short plan, then build. If your human already approved the plan, keep going.
+- Your human may be new to this. Give one step at a time with exact commands, and check the output before the next step.
