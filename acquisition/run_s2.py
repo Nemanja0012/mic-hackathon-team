@@ -1,4 +1,4 @@
-"""Scored S2 entry point: acquire a focus stack, reconstruct, return what score_s2 needs.
+﻿"""Scored S2 entry point: acquire a focus stack, reconstruct, return what score_s2 needs.
 
 Usage (from the repo root):
     python -m acquisition.run_s2 S2-a 3 harness
@@ -57,10 +57,10 @@ def _reconstruct(frames, meta):
         return baseline_reconstruct(frames, meta)
 
 
-def run(s, step_factor=1.0, adaptive=True, save_to=None, detector="InLens"):
+def run(s, step_factor=1.0, adaptive=True, save_to=None, detector=None):
     """Acquire, reconstruct, and leave the scored field as the last grabbed frame.
 
-    detector: "InLens", "SE2" or "both". "both" takes the InLens stack, then an SE2 stack at the same working
+    detector: "SE2" (default), "InLens" or "both". "both" takes the InLens stack, then an SE2 stack at the same working
     distances (instrument time about doubles), reconstructs each alone and fused (both vote on the focus).
 
     Returns (result, meta). result has image, focus_wd_mm and height_um (see INTERFACES.md). With "both", result is
@@ -69,6 +69,7 @@ def run(s, step_factor=1.0, adaptive=True, save_to=None, detector="InLens"):
     Score it with: score_s2(s, result["height_um"], result["focus_wd_mm"])
     """
     sem, _ = stacks._mlm3()
+    detector = detector or stacks.DEFAULT_DETECTOR
     first = "InLens" if detector == "both" else detector
     wd0 = stacks.setup_s2(s, first)
     if adaptive:
@@ -100,7 +101,7 @@ if __name__ == "__main__":
     task = sys.argv[1] if len(sys.argv) > 1 else "S2-a"
     seed = int(sys.argv[2]) if len(sys.argv) > 2 else 3
     prefer = sys.argv[3] if len(sys.argv) > 3 else "harness"
-    detector = sys.argv[4] if len(sys.argv) > 4 else "InLens"          # InLens, SE2 or both
+    detector = sys.argv[4] if len(sys.argv) > 4 else stacks.DEFAULT_DETECTOR          # SE2 (default), InLens or both
     sem, _ = stacks._mlm3()
     from mlm3.sem.score import score_s2
     s = sem.open_session(task, seed, prefer=prefer)

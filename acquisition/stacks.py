@@ -1,4 +1,4 @@
-"""Acquisition helpers: focus stacks and tilt series, saved in the frame-set format of INTERFACES.md.
+﻿"""Acquisition helpers: focus stacks and tilt series, saved in the frame-set format of INTERFACES.md.
 
 Needs MLM3_Challenges and EDMORE next to this repo (see CONTEXT.md). Set EDMORE if it is elsewhere.
 """
@@ -52,7 +52,7 @@ def sharpness(frame, window=25):
     return uniform_filter(laplace(uniform_filter(f, 2)) ** 2, window) / (uniform_filter(f, 25) + 1)
 
 
-def adaptive_focus_stack(s, task=None, step_factor=1.0, coarse_factor=1.5, min_ratio=1.5, detector="InLens"):
+def adaptive_focus_stack(s, task=None, step_factor=1.0, coarse_factor=1.5, min_ratio=1.5, detector=None):
     """Focus stack whose range is found from the images, in two passes.
 
     1. Coarse pass: frames every coarse_factor x DOF over the prior range (HEIGHTS_UM), highest point first.
@@ -100,6 +100,7 @@ def adaptive_focus_stack(s, task=None, step_factor=1.0, coarse_factor=1.5, min_r
 
 
 DETECTORS = ("InLens", "SE2")        # the two detectors a focus stack can use ("both" = one stack of each)
+DEFAULT_DETECTOR = "SE2"             # best or near-best on every S2 task on seeds 11 to 13 (docs/EXPERIMENTS.md)
 
 
 def set_detector(s, detector):
@@ -124,8 +125,9 @@ def refocus_stack(s, meta, detector):
     return frames, new
 
 
-def _meta(s, task, frames, wd_list_mm, t0, detector="InLens"):
+def _meta(s, task, frames, wd_list_mm, t0, detector=None):
     sem, S2_TASKS = _mlm3()
+    detector = detector or DEFAULT_DETECTOR
     T = S2_TASKS[task]
     h, w = frames[0].shape
     entries = [{"file": "frames/%03d.png" % i, "wd_mm": float(wd), "tilt_deg": 0.0, "rot_deg": 0.0,
@@ -138,7 +140,7 @@ def _meta(s, task, frames, wd_list_mm, t0, detector="InLens"):
     }
 
 
-def setup_s2(s, detector="InLens"):
+def setup_s2(s, detector=None):
     """Put the session at the task's imaging settings. Returns WD0 in m (near the stub surface)."""
     sem, S2_TASKS = _mlm3()
     T = S2_TASKS[s.task]
@@ -146,11 +148,11 @@ def setup_s2(s, detector="InLens"):
     s.twin.Set("DP_IMAGE_STORE", store)
     s.twin.Set("AP_MAG", T["mag"])
     s.twin.Execute("CMD_SCANRATE5")
-    set_detector(s, detector)
+    set_detector(s, detector or DEFAULT_DETECTOR)
     return float(s.twin.Get("AP_WD", 0)[1])
 
 
-def focus_stack(s, wd_list_mm, detector="InLens"):
+def focus_stack(s, wd_list_mm, detector=None):
     """Grab one frame at each working distance. Returns (frames, meta) as in INTERFACES.md."""
     sem, S2_TASKS = _mlm3()
     t0 = s.clock_s
