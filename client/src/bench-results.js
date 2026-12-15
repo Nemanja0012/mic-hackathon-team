@@ -1,4 +1,4 @@
-// Result screen for one bench run (docs/decisions/0003, "Result mode"). State comes from the server
+﻿// Result screen for one bench run (docs/decisions/0003, "Result mode"). State comes from the server
 // (GET /api/runs/{id}) and the URL, so any tab can show the same run. Returns a dispose function.
 import { getRun, runFileUrl } from "./bench-api.js";
 import { showViewer } from "./viewer.js";
@@ -20,7 +20,7 @@ function fmt(v) {
 function scoreCard(score) {
   if (!score) return '<p class="hint">no score yet</p>';
   const rows = SCORE_KEYS.filter((k) => score[k] !== undefined);
-  return `<table class="runs-table"><tr><th>Measure</th><th>Value</th></tr>${rows.map((k) => `<tr><td>${labelOf(k)}</td><td><b>${fmt(score[k])}</b></td></tr>`).join("")}</table>`;
+  return `<table class="runs-table compact"><tr><th>Measure</th><th>Value</th></tr>${rows.map((k) => `<tr><td>${labelOf(k)}</td><td><b>${fmt(score[k])}</b></td></tr>`).join("")}</table>`;
 }
 
 // The run's parameters as a table: task, solver, seed and the two times, with units in [ ].
@@ -32,7 +32,7 @@ function infoTable(run) {
     ["wall time [s]", run.wall_time_s != null ? run.wall_time_s.toFixed(1) : null],
   ].filter(([, v]) => v !== null && v !== undefined && v !== "");
   const params = Object.entries(run.params || {});
-  return `<table class="runs-table"><tr><th>Parameter</th><th>Value</th></tr>
+  return `<table class="runs-table compact"><tr><th>Parameter</th><th>Value</th></tr>
     ${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}
     ${params.map(([k, v]) => `<tr><td>${labelOf(k)}</td><td>${fmt(v)}</td></tr>`).join("")}</table>`;
 }

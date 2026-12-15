@@ -111,3 +111,10 @@ a.step { text-decoration: none; cursor: pointer; }
 
 .pixel-readout { font-family: ui-monospace, monospace; font-size: 0.9rem; border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem 0.75rem; margin: 0 0 1rem; min-height: 1.4em; }
 img.pixmap { cursor: crosshair; }
+
+/* Compact two-column tables (parameters, run info, score): as wide as their content, tight rows */
+.runs-table.compact { width: auto; min-width: min(100%, 17rem); font-size: 0.84rem; }
+.runs-table.compact th, .runs-table.compact td { padding: 0.18rem 0.9rem 0.18rem 0.4rem; }
+.runs-table.compact td:last-child { padding-right: 0.4rem; }
+.runs-table.compact input[type="number"], .runs-table.compact input[type="text"] { width: 7.5rem; padding: 0.15rem 0.35rem; font-size: 0.84rem; }
+.runs-table.compact input[type="checkbox"] { margin: 0; }
