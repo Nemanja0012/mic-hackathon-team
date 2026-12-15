@@ -1,0 +1,184 @@
+"""Web app server. Contract: INTERFACES.md. Extra, optional fields are listed in server/README.md."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import uuid
+import zipfile
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from . import config, jobs, pipeline, runs_api
+from .params import DETECTORS, PARAMS, validate_params
+
+KIND_TO_META = {"s2": "focus_stack", "s3": "tilt_series"}
+CACHE_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable"}  # job ids are content hashes
+
+
+def _error(status: int, message: str) -> HTTPException:
+    return HTTPException(status_code=status, detail=message)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    config.JOBS_DIR.mkdir(parents=True, exist_ok=True)
+    jobs.cleanup(config.JOB_TTL_HOURS)
+    pool_cls = ProcessPoolExecutor if config.JOB_EXECUTOR == "process" else ThreadPoolExecutor
+    app.state.pool = pool_cls(max_workers=config.JOB_WORKERS)
+    runs_api.recover_interrupted()
+
+    async def sweeper():
+        while True:
+            await asyncio.sleep(600)
+            await asyncio.to_thread(jobs.cleanup, config.JOB_TTL_HOURS)
+
+    task = asyncio.create_task(sweeper())
+    yield
+    task.cancel()
+    app.state.pool.shutdown(wait=False, cancel_futures=True)
+    runs_api.shutdown_bench_pool(app)
+
+
+app = FastAPI(title="Hackathon 3.23 web app server", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["GET", "POST"], allow_headers=["*"])
+
+
+@app.exception_handler(HTTPException)
+async def http_error(_: Request, exc: HTTPException):
+    return JSONResponse({"error": str(exc.detail)}, status_code=exc.status_code)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_: Request, exc: RequestValidationError):
+    first = exc.errors()[0]
+    return JSONResponse({"error": f"bad request: {first['msg']} ({'.'.join(str(x) for x in first['loc'])})"}, status_code=400)
+
+
+@app.exception_handler(Exception)
+async def unhandled(_: Request, exc: Exception):
+    return JSONResponse({"error": "server error"}, status_code=500)
+
+
+def _submit(request: Request, kind: str, detector: str, params: dict, source: dict, job_id: str) -> str:
+    state, created = jobs.create(job_id, kind, detector, params, source)
+    if created:
+        request.app.state.pool.submit(pipeline.run_job, job_id)
+    return job_id
+
+
+app.include_router(runs_api.router)  # bench routes, see docs/decisions/0003
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/api/params/{kind}")
+def params_schema(kind: str):
+    if kind not in PARAMS:
+        raise _error(404, f"unknown kind: {kind}")
+    return {"kind": kind, "detectors": list(DETECTORS), "params": PARAMS[kind]}
+
+
+@app.get("/api/examples")
+def examples():
+    return {"examples": [{"name": n, "kind": e["kind"]} for n, e in pipeline.EXAMPLES.items()]}
+
+
+@app.post("/api/examples/{name}/run")
+def run_example(name: str, request: Request):
+    ex = pipeline.EXAMPLES.get(name)
+    if ex is None:
+        raise _error(404, f"unknown example: {name}")
+    params = validate_params(ex["kind"], {})
+    job_id = jobs.make_id("example", name, json.dumps(params, sort_keys=True))
+    return {"job_id": _submit(request, ex["kind"], "il", params, {"type": "example", "name": name}, job_id)}
+
+
+@app.post("/api/jobs")
+async def create_job(request: Request, kind: str = Form(...), file: UploadFile = File(...),
+                     params: str = Form("{}"), detector: str = Form("il")):
+    if kind not in PARAMS:
+        raise _error(400, "kind must be s2 or s3")
+    if detector not in DETECTORS:
+        raise _error(400, f"detector must be one of: {', '.join(DETECTORS)}")
+    try:
+        raw = json.loads(params)
+        if not isinstance(raw, dict):
+            raise ValueError("params must be a JSON object")
+        clean = validate_params(kind, raw)
+    except json.JSONDecodeError:
+        raise _error(400, "params is not valid JSON")
+    except ValueError as e:
+        raise _error(400, str(e))
+
+    # Stream the upload to a temporary file, hashing as we go. The hash decides the job id.
+    config.JOBS_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = config.JOBS_DIR / f"upload-{uuid.uuid4().hex[:12]}.tmp"
+    limit, size, h = config.MAX_UPLOAD_MB * 1024 * 1024, 0, hashlib.sha256()
+    try:
+        with open(tmp, "wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > limit:
+                    raise _error(400, f"the upload is larger than {config.MAX_UPLOAD_MB} MB")
+                h.update(chunk)
+                out.write(chunk)
+        if not zipfile.is_zipfile(tmp):
+            raise _error(400, "the file is not a zip")
+        with zipfile.ZipFile(tmp) as zf:
+            meta_name = pipeline.find_meta(zf.namelist())
+            if meta_name is None:
+                raise _error(400, "meta.json not found in the zip")
+            try:
+                meta = json.loads(zf.read(meta_name))
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                raise _error(400, "meta.json is not valid JSON")
+        if meta.get("kind") != KIND_TO_META[kind]:
+            raise _error(400, f"meta.json kind is '{meta.get('kind')}', but {kind} needs '{KIND_TO_META[kind]}'")
+        if not meta.get("frames"):
+            raise _error(400, "meta.json lists no frames")
+
+        job_id = jobs.make_id("upload", h.hexdigest(), kind, detector, json.dumps(clean, sort_keys=True))
+        state, created = jobs.create(job_id, kind, detector, clean, {"type": "upload", "size": size})
+        if created:
+            tmp.replace(jobs.job_dir(job_id) / "input.zip")
+            request.app.state.pool.submit(pipeline.run_job, job_id)
+        return {"job_id": job_id}
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+@app.get("/api/jobs/{job_id}")
+def job_status(job_id: str):
+    state = jobs.read(job_id) if job_id.isalnum() else None
+    if state is None:
+        raise _error(404, f"unknown job: {job_id}")
+    return jobs.public(state)
+
+
+@app.get("/api/jobs/{job_id}/files/{name}")
+def job_file(job_id: str, name: str, request: Request):
+    state = jobs.read(job_id) if job_id.isalnum() else None
+    if state is None:
+        raise _error(404, f"unknown job: {job_id}")
+    if state["status"] != "done" or name not in state["files"]:  # only names we listed, so no path tricks
+        raise _error(404, f"no file {name} in job {job_id}")
+    etag = f'"{job_id}-{name}"'
+    headers = {**CACHE_HEADERS, "ETag": etag}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return FileResponse(jobs.job_dir(job_id) / "out" / name, headers=headers)
+
+
+_dist = config.REPO_ROOT / "client" / "dist"
+if _dist.is_dir():  # the built client, if there is one: one process serves everything
+    app.mount("/", StaticFiles(directory=_dist, html=True), name="client")

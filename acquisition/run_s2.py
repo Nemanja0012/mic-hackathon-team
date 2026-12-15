@@ -49,15 +49,36 @@ def baseline_reconstruct(frames, meta, window=None, median=None, conf=None, fram
             "height_um": ((wd_ref - wd) * 1e6).astype(np.float32)}
 
 
-def _reconstruct(frames, meta):
-    try:
-        from reconstruction.s2 import reconstruct
-        return reconstruct(frames, meta)
-    except ImportError:
-        return baseline_reconstruct(frames, meta)
+def _plain_fusion(frames, meta):
+    """Sharpest frame per pixel, the working distance of that frame is the height. The first baseline."""
+    from scipy.ndimage import laplace, median_filter, uniform_filter
+    stack = np.array([f.astype(float) for f in frames])
+    sharp = np.array([uniform_filter(laplace(uniform_filter(f, 2)) ** 2, 25) / (uniform_filter(f, 25) + 1)
+                      for f in stack])
+    k = median_filter(np.argmax(sharp, axis=0), 15)
+    wds = np.array([e["wd_mm"] for e in meta["frames"]])
+    wd_px = wds[k]
+    return {"image": np.take_along_axis(stack, k[None], 0)[0].astype(np.uint8),
+            "focus_wd_mm": wd_px.astype(np.float32),
+            "height_um": ((np.median(wds) - wd_px) * 1e3).astype(np.float32)}
 
 
-def run(s, step_factor=1.0, adaptive=True, save_to=None, detector="InLens"):
+def _reconstruct(frames, meta, params=None, method="auto"):
+    """method "plain": the first baseline (_plain_fusion), kept so its score stays comparable.
+    method "fusion": baseline_reconstruct above (adaptive window, confidence smoothing).
+    method "auto": reconstruction/s2.py when it exists, else baseline_reconstruct."""
+    if method == "plain":
+        return _plain_fusion(frames, meta)
+    if method != "fusion":
+        try:
+            from reconstruction.s2 import reconstruct
+            return reconstruct(frames, meta, params)
+        except ImportError:
+            pass
+    return baseline_reconstruct(frames, meta)
+
+
+def run(s, step_factor=1.0, adaptive=True, save_to=None, detector="InLens", params=None, method="auto"):
     """Acquire, reconstruct, and leave the scored field as the last grabbed frame.
 
     detector: "InLens", "SE2" or "both". "both" takes the InLens stack, then an SE2 stack at the same working
@@ -77,7 +98,7 @@ def run(s, step_factor=1.0, adaptive=True, save_to=None, detector="InLens"):
         frames, meta = stacks.focus_stack(s, stacks.plan_wds_mm(s.task, wd0, step_factor), first)
     if detector == "both":
         frames2, meta2 = stacks.refocus_stack(s, meta, "SE2")
-        parts = {"InLens": _reconstruct(frames, meta), "SE2": _reconstruct(frames2, meta2)}
+        parts = {"InLens": _reconstruct(frames, meta, params, method), "SE2": _reconstruct(frames2, meta2, params, method)}
         parts["fused"] = baseline_reconstruct(frames, meta, frames_alt=frames2)
         result = dict(parts["fused"], by_detector=parts)
         if save_to:
@@ -88,7 +109,7 @@ def run(s, step_factor=1.0, adaptive=True, save_to=None, detector="InLens"):
     else:
         if save_to:
             stacks.save_set(frames, meta, save_to)
-        result = _reconstruct(frames, meta)
+        result = _reconstruct(frames, meta, params, method)
     # the scored frame is the last grabbed one: grab it at the task setting, at the median WD
     s.twin.Set("AP_WD", float(np.median(result["focus_wd_mm"])) * 1e-3)
     sem.grab(s.twin)

@@ -25,7 +25,8 @@ Everyone works on branches. Nobody pushes to `main`. The reviewer-merger agent r
 | `STATUS.md` | Who is doing what right now. Updated at checkpoints. |
 | `agents/` | Agent role files (only reviewer-merger so far), common rules, template. |
 | `protocol/COMMUNICATION.md` | Fast, git-free messaging rules (Slack, shared sheet, Drive). |
-| `docs/` | Decisions log and the pre-public checklist. |
+| `docs/` | Decisions log, the pre-public checklist, and `docs/TEAM_SERVER.md` for the shared server. |
+| `infra/` | Infrastructure scripts (the team server). |
 | `.github/` | PR template, code owners, Copilot pointer. |
 
 Code folders: acquisition/, reconstruction/, client/, server/. Create yours when you first need it.

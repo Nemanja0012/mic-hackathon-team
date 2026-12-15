@@ -1,0 +1,86 @@
+# Server
+
+Backend of the web app. It follows the API in `INTERFACES.md`. Until the real reconstruction code exists it returns
+**mock** results (synthetic, labelled `"mock": true` in the job status), so the client can be built now.
+
+Owner: backend (Nemanja). Client: `client/` (frontend role). Nobody edits the other's folder.
+
+## Run it
+
+```sh
+cd server
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt        # Windows: .venv\Scripts\pip
+.venv/bin/uvicorn app.main:app --port 8000 --reload
+```
+
+Open `http://127.0.0.1:8000/docs` for the interactive API page. Run the tests with `.venv/bin/python -m pytest`
+(Windows: `.venv\Scripts\python -m pytest`).
+
+For the client dev server on another port, set `CORS_ORIGINS` (default allows `localhost:5173` and `localhost:3000`).
+If `client/dist` exists, the server also serves it at `/`.
+
+## What the client can do
+
+| Screen in the sketches | Calls |
+|---|---|
+| Choose S2 or S3, upload a frame set | `POST /api/jobs` (multipart: `kind`, `file`) |
+| Try a built-in example | `GET /api/examples`, `POST /api/examples/{name}/run` |
+| Parameters box (reconstruction) | `GET /api/params/{kind}` gives names, defaults, ranges and labels. Send them as `params` (a JSON string) |
+| Detector selector (IL, SE, both) | `detector` form field: `il`, `se` or `both` (default `il`) |
+| Wait for the result | poll `GET /api/jobs/{job_id}` every 500 ms to 1 s until `done` or `failed` |
+| S2: two maps | `all_in_focus.png` and `height_preview.png` |
+| S3: live 3D viewer | load `model_lod.ply` first (fast), then `model.ply` (full) |
+
+`GET /api/jobs/{job_id}/files/{name}` is the only way to get a file. Files:
+
+- S2: `all_in_focus.png`, `height_preview.png`, `height_um.npy`, `focus_wd_mm.npy`
+- S3: `model.ply` (full), `model_lod.ply` (preview, about 150 000 faces by default)
+
+## Beyond the contract (proposed, see `docs/decisions/0002-webapp-backend.md`)
+
+All of these are optional and additive. A client that follows only `INTERFACES.md` still works.
+
+- `POST /api/jobs` takes optional `params` (JSON string) and `detector`.
+- Job status has extra fields: `mock`, `params`, `detector`, `kind`, `job_id`, `timings`.
+- `GET /api/params/{kind}`.
+- S3 adds `model_lod.ply`.
+
+## Speed and load
+
+- **The job id is a hash of the input** (file bytes, kind, detector, parameters, pipeline version). Two tabs that send
+  the same upload share one job. Re-running an example returns the finished result at once. No recompute.
+- **Workers are processes**, one pool for the whole server (`JOB_WORKERS`, default CPU count minus 1). Heavy work never
+  blocks the web server. A job waits as `queued` until a worker is free.
+- **State is on disk** (`server/data/jobs/<id>/job.json`, written atomically). Several server processes can share it,
+  and a restart loses nothing.
+- **Files are immutable.** They are served with `Cache-Control: immutable`, an `ETag` (a repeat request gets `304`)
+  and byte ranges (`Range`), so a second tab or a reload costs almost nothing.
+- **The 3D viewer gets a small model first.** `model_lod.ply` is made by vertex clustering (numpy, O(n)). The mock
+  S3 model is 12.5 MB in full and 2.3 MB as the preview. Binary PLY, float32 positions.
+- **Uploads stream to disk** with a size limit (`MAX_UPLOAD_MB`, default 500). They are hashed on the way and
+  checked (zip, `meta.json`, `kind` matches S2 or S3) before a job is made. Unzipping refuses unsafe paths.
+- **Old jobs are deleted** after `JOB_TTL_HOURS` (default 24) when finished.
+
+First timings on this machine, mock pipeline, 8 cores: S2 example 0.8 s, S3 example 1.1 s, API tests 4 s. These
+measure the plumbing, not the real reconstruction, which does not exist yet.
+
+## Settings (environment variables)
+
+`SERVER_DATA_DIR`, `MAX_UPLOAD_MB`, `JOB_WORKERS`, `JOB_EXECUTOR` (`process` or `thread`), `JOB_TTL_HOURS`,
+`CORS_ORIGINS`.
+
+## Plugging in the real reconstruction
+
+`app/pipeline.py` imports `reconstruction.s2` and `reconstruction.s3` from the repo root, as in `INTERFACES.md`. If
+the module does not exist, the mock runs. If it exists, it is called with the uploaded frames. This path is written but
+**not tested**, because the modules do not exist yet. Two open points:
+
+1. `reconstruct` has no `params` argument in the contract, so the parameters are stored but not passed on yet.
+2. The detector choice `both` is stored in the job but nothing uses it yet.
+
+## What is not done
+
+- No authentication. Run it on a trusted network or behind the university proxy.
+- No progress percentage, only `queued`, `running`, `done`, `failed`.
+- Real-data timings. They come when we have data.

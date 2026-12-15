@@ -1,0 +1,184 @@
+"""Bench routes (docs/decisions/0003, section 5): list solvers, start a run, list runs, read a run and its files.
+
+Additive: a separate router, no change to the job endpoints. Runs go through their own worker pool of width one, so a
+long run never blocks uploaded jobs (the job pool) and a second start waits as `queued`. At most BENCH_MAX_ACTIVE_RUNS
+runs may be queued or running at once (default 5): more starts are answered with 429."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+from concurrent.futures import ProcessPoolExecutor
+from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from . import config
+
+router = APIRouter()
+MAX_ACTIVE_RUNS = int(os.environ.get("BENCH_MAX_ACTIVE_RUNS", "5"))
+STALE_AFTER_S = 2 * 3600    # a queued or running record older than this is not counted (a crash left it behind)
+_pool_lock = threading.Lock()
+
+
+def _bench():
+    root = str(config.REPO_ROOT)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from bench import registry, report, run
+    return registry, report, run
+
+
+def bench_pool(app) -> ProcessPoolExecutor:
+    """The bench's own pool, one process wide. Made on first use."""
+    with _pool_lock:
+        if getattr(app.state, "bench_pool", None) is None:
+            app.state.bench_pool = ProcessPoolExecutor(max_workers=1)
+        return app.state.bench_pool
+
+
+def shutdown_bench_pool(app) -> None:
+    pool = getattr(app.state, "bench_pool", None)
+    if pool is not None:
+        pool.shutdown(wait=False, cancel_futures=True)
+        app.state.bench_pool = None
+
+
+def recover_interrupted() -> int:
+    """At startup no run can still be alive: mark every queued or running record as failed. Returns how many."""
+    _, report, run = _bench()
+    n = 0
+    for info in report.load_runs(run.runs_dir(), None, None):
+        if info.get("status") in ("queued", "running"):
+            d = run.run_dir_of(info["run_id"])
+            if d is None:
+                continue
+            info.update(status="failed", error="interrupted by a server restart", finished=run.now_iso())
+            run.write_run(d, info)
+            n += 1
+    return n
+
+
+def active_runs() -> int:
+    """Runs that are queued or running and recent enough to be real."""
+    _, report, run = _bench()
+    now = datetime.now(timezone.utc)
+    n = 0
+    for info in report.load_runs(run.runs_dir(), None, None):
+        if info.get("status") not in ("queued", "running"):
+            continue
+        try:
+            age = (now - datetime.fromisoformat(info["created"])).total_seconds()
+        except (KeyError, TypeError, ValueError):
+            age = 0.0
+        n += age < STALE_AFTER_S
+    return n
+
+
+def run_job(run_dir: str) -> None:
+    """Worker-process entry: wait for the single bench slot, then play the episode."""
+    import fcntl
+    _, _, run = _bench()
+    lock = Path(run.runs_dir()) / ".bench.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock, "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        run.execute_run(run_dir)
+
+
+class StartRequest(BaseModel):
+    solver: str
+    task: str
+    seed: int = Field(3, ge=0)
+    params: dict = {}
+
+
+def _err(code, msg):
+    return HTTPException(status_code=code, detail=msg)
+
+
+@router.get("/api/solvers")
+def solvers():
+    registry, _, _ = _bench()
+    return {"solvers": [registry.describe(n) for n in registry.names()]}
+
+
+@router.post("/api/runs/start")
+def start(req: StartRequest, request: Request):
+    registry, _, run = _bench()
+    if active_runs() >= MAX_ACTIVE_RUNS:
+        raise _err(429, "%d runs are already queued or running (the limit is %d). Wait for one to finish."
+                   % (active_runs(), MAX_ACTIVE_RUNS))
+    try:
+        d = run.prepare_run(req.solver, req.task, req.seed, req.params)
+    except ValueError as e:
+        raise _err(400, str(e))
+    bench_pool(request.app).submit(run_job, str(d))
+    return {"run_id": run.read_run(d)["run_id"]}
+
+
+def _summary(info):
+    keys = ("run_id", "task", "seed", "solver", "status", "score", "instrument_time_s", "wall_time_s", "cost",
+            "created", "params")
+    return {k: info.get(k) for k in keys}
+
+
+@router.get("/api/runs")
+def list_runs(task: str | None = None, solver: str | None = None):
+    _, report, run = _bench()
+    runs = report.load_runs(run.runs_dir(), [task] if task else None, solver)
+    runs.sort(key=lambda i: i.get("created") or "", reverse=True)
+    return {"runs": [_summary(i) for i in runs]}
+
+
+def _dir(run_id):
+    _, _, run = _bench()
+    d = run.run_dir_of(run_id)
+    info = run.read_run(d) if d else None
+    if info is None:
+        raise _err(404, f"unknown run: {run_id}")
+    return d, info
+
+
+@router.get("/api/runs/{run_id}")
+def get_run(run_id: str):
+    d, info = _dir(run_id)
+    if info.get("status") == "done" and str(info.get("task", "")).startswith("S2") and "color_ranges" not in info:
+        rng = _height_range(d / "result" / "height_um.npy")       # runs made before the range was stored
+        if rng:
+            info = {**info, "color_ranges": {"height_um": rng}}
+    return info
+
+
+@lru_cache(maxsize=64)
+def _height_range_cached(path: str, mtime: float):
+    import numpy as np
+    h = np.load(path, mmap_mode="r")
+    h = np.asarray(h, float)
+    if not np.isfinite(h).any():
+        return None
+    lo, hi = np.nanpercentile(h, [1, 99])                          # the same percentiles the preview is coloured with
+    return [round(float(lo), 4), round(float(hi), 4)]
+
+
+def _height_range(path: Path):
+    try:
+        return _height_range_cached(str(path), path.stat().st_mtime)
+    except (OSError, ValueError):
+        return None
+
+
+@router.get("/api/runs/{run_id}/files/{path:path}")
+def run_file(run_id: str, path: str):
+    d, info = _dir(run_id)
+    f = (d / path).resolve()
+    if not f.is_relative_to(d.resolve()) or not f.is_file() or f.name.endswith(".tmp"):
+        raise _err(404, f"no file {path} in run {run_id}")
+    headers = {"Cache-Control": "public, max-age=31536000, immutable"} if info["status"] in ("done", "failed") \
+        else {"Cache-Control": "no-store"}
+    return FileResponse(f, headers=headers)
