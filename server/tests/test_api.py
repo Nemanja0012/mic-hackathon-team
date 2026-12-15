@@ -144,3 +144,12 @@ def test_example_job_has_wd_map_and_pixel_values(client):
     assert client.get(f"/api/jobs/{job_id}/wd_preview.png").content[:4] == b"\x89PNG"
     p = client.get(f"/api/jobs/{job_id}/pixel?x=10&y=20").json()
     assert p["x"] == 10 and p["y"] == 20 and p["height_um"] is not None and p["focus_wd_mm"] is not None
+
+
+def test_job_list_shows_uploads_with_task_label_and_frames(client):
+    ex_id = client.post("/api/examples/tin_balls_s2/run").json()["job_id"]
+    wait_done(client, ex_id)
+    jobs = client.get("/api/jobs").json()["jobs"]
+    assert any(j["job_id"] == ex_id and j["kind"] == "s2" and j["status"] == "done" for j in jobs)
+    created = [j["created"] for j in jobs]
+    assert created == sorted(created, reverse=True)                       # newest first

@@ -158,3 +158,5 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 .recent-link .hint { font-size: .8rem; }
 .recent-link > span { white-space: nowrap; font-weight: 600; }
 .recent-link:hover, .recent-link:focus-visible { background: var(--accent-soft); border-color: var(--accent); }
+
+.box.wide { grid-column: 1 / -1; }

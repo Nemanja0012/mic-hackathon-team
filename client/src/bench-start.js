@@ -1,6 +1,6 @@
 ﻿// Start screen for the bench (docs/decisions/0003, "Run mode"): pick a registered solver, a task, a seed and its
 // parameters, start a run on the harness, and see recent runs.
-import { listSolvers, listRuns, startRun, TASKS_OF } from "./bench-api.js";
+import { listSolvers, listRuns, listJobs, startRun, TASKS_OF } from "./bench-api.js";
 import { icons } from "./icons.js";
 import { labelOf } from "./units.js";
 import { when, took } from "./time.js";
@@ -62,6 +62,11 @@ export function showBenchStart(app) {
           <button id="refresh" class="btn">${icons.reset} Refresh</button></div>
         <div id="runs" class="hint">loading...</div>
         <p id="runs-error" class="error"></p>
+      </div>
+      <div class="box wide">
+        <div class="row"><h2 class="grow">${icons.upload} Uploaded stacks</h2></div>
+        <p class="hint">Image series uploaded on the Upload page (or an example): merged image, height map and working distance map, without a score. Kept for 3 days.</p>
+        <div id="jobs" class="hint">loading...</div>
       </div>
     </div>`;
 
@@ -137,6 +142,20 @@ export function showBenchStart(app) {
     });
   }
 
-  $("refresh").onclick = loadRuns;
+  function loadJobs() {
+    listJobs().then((jobs) => {
+      const rows = jobs.filter((j) => j.kind === "s2");
+      if (!rows.length) { $("jobs").innerHTML = '<p class="hint">none yet</p>'; return; }
+      $("jobs").innerHTML = `<table class="runs-table">
+        <thead><tr><th>Started</th><th>Set</th><th>Task</th><th>Frames</th><th>Status</th><th>Took</th><th></th></tr></thead>
+        <tbody>${rows.map((j) => `<tr>
+          <td title="${j.created || ""}">${when(j.created)}</td><td>${j.label || "upload"}${j.mock ? " (mock)" : ""}</td><td>${j.task || ""}</td><td>${j.n_frames ?? ""}</td>
+          <td><span class="status ${j.status}">${j.status}</span></td><td>${took(j.total_s)}</td>
+          <td><a href="#/job/${j.job_id}">${icons.next} open</a></td></tr>`).join("")}</tbody></table>`;
+    }).catch((e) => { $("jobs").innerHTML = `<p class="error">${e.message}</p>`; });
+  }
+
+  $("refresh").onclick = () => { loadRuns(); loadJobs(); };
   loadRuns();
+  loadJobs();
 }
