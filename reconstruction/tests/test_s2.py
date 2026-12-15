@@ -31,7 +31,7 @@ def make_stack(n=9, step_um=1.0, size=(96, 128), seed=0):
 
 def test_height_finer_than_the_step():
     frames, meta, h, frame_h = make_stack()
-    res = s2.reconstruct(frames, meta, {"window_px": 9, "height_sigma_px": 0, "fill_sigmas_px": ()})
+    res = s2.reconstruct(frames, meta, {"window_px": 9, "smooth": False})
     est = res["height_um"].astype(float)
     err = (est - est.mean()) - (h - h.mean())             # height_um = (median WD - WD) in um: higher = larger
     assert np.sqrt(np.mean(err[:, 16:-16] ** 2)) < 0.35  # step is 1.0 um, the fit must beat it clearly
@@ -58,3 +58,16 @@ def test_flat_stack_does_not_crash():
     meta = {"frames": [{"wd_mm": 10.0 - i * 1e-3} for i in range(5)]}
     res = s2.reconstruct(frames, meta)
     assert np.isfinite(res["height_um"]).all()
+
+
+def test_smoothing_helps_where_there_is_no_texture():
+    """A smooth plateau has no focus information of its own: smoothing must pull it towards the textured edges."""
+    frames, meta, h, _ = make_stack(size=(128, 128))
+    frames = [f.copy() for f in frames]
+    for f in frames:
+        f[40:100, 40:100] = 120                          # a flat patch in every frame
+    raw = s2.reconstruct(frames, meta, {"window_px": 9, "smooth": False})["height_um"].astype(float)
+    sm = s2.reconstruct(frames, meta, {"window_px": 9})["height_um"].astype(float)
+    patch = (slice(50, 90), slice(50, 90))
+    err = lambda x: np.sqrt(np.mean(((x - x.mean()) - (h - h.mean()))[patch] ** 2))
+    assert err(sm) < err(raw)
