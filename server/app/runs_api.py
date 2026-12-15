@@ -192,6 +192,10 @@ def run_pixel(run_id: str, x: int, y: int):
 @router.get("/api/runs/{run_id}/files/{path:path}")
 def run_file(run_id: str, path: str):
     d, info = _dir(run_id)
+    if path == "result/height_preview.png" and info["status"] == "done":   # the server's colours, old runs included
+        png = maps.height_preview_png(d / "result")
+        if png is not None:
+            return FileResponse(png, headers={"Cache-Control": "no-cache"})
     f = (d / path).resolve()
     if not f.is_relative_to(d.resolve()) or not f.is_file() or f.name.endswith(".tmp"):
         raise _err(404, f"no file {path} in run {run_id}")

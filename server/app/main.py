@@ -99,7 +99,9 @@ def run_example(name: str, request: Request):
     if ex is None:
         raise _error(404, f"unknown example: {name}")
     params = validate_params(ex["kind"], {})
-    job_id = jobs.make_id("example", name, json.dumps(params, sort_keys=True))
+    real = pipeline._example_input({"kind": ex["kind"]})   # a real stack: its path and age are part of the id
+    stamp = f"{real}:{(real / 'meta.json').stat().st_mtime}" if real else "mock"
+    job_id = jobs.make_id("example", name, json.dumps(params, sort_keys=True), stamp)
     return {"job_id": _submit(request, ex["kind"], "il", params, {"type": "example", "name": name}, job_id)}
 
 
