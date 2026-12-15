@@ -122,3 +122,23 @@ img.pixmap { cursor: crosshair; }
 .swatches { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(8.2rem, 1fr)); gap: 0.2rem 0.6rem; font-size: 0.82rem; }
 .swatches li { display: flex; align-items: center; gap: 0.4rem; }
 .swatch { width: 1.05rem; height: 1.05rem; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.25); flex: none; }
+
+.run-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.run-summary > div { min-width: 0; }
+main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
+.box:has(.run-summary), .box:has(.run-summary) + #result .panels > .box { padding: .5rem 1rem; }
+.box:has(.run-summary) .row { padding: 0; }
+.run-summary .compact caption { text-align: left; font-size: 1rem; font-weight: 600; padding: .1rem 0; }
+.run-summary .runs-table.compact :is(td, th) { overflow-wrap: anywhere; line-height: 1.3; padding-block: .07rem; }
+.box:has(.run-summary) + #result .panels .box h2 { margin-bottom: .35rem; }
+@media (min-width: 620px) {
+  .box:has(.run-summary) + #result:has(.panels) { flex: 1; min-height: 14rem; container-type: size; }
+  .box:has(.run-summary) + #result .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+  .box:has(.run-summary) + #result .panels > .box:nth-child(-n+2) img {
+    max-height: max(10rem, calc(100cqh - 10rem));
+    background: transparent;
+  }
+}
+@media (max-width: 619px) {
+  .run-summary { grid-template-columns: 1fr; }
+}
