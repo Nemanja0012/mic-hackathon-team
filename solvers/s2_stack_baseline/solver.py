@@ -1,0 +1,15 @@
+"""S2 baseline: the focus stack of acquisition/run_s2.py, unchanged, as a bench solver."""
+from acquisition import run_s2
+
+
+class S2StackBaseline:
+    name = "s2_stack_baseline"
+    tasks = ("S2",)
+    params = {"step_factor": 1.0}       # WD step in units of the task's depth of field
+
+    def solve(self, ep, params):
+        result, _meta = run_s2.run(ep.session, step_factor=float(params["step_factor"]))
+        return result
+
+
+SOLVER = S2StackBaseline()
