@@ -118,3 +118,19 @@ def test_bench_pool_is_separate_from_the_job_pool(client):
         assert runs_api.bench_pool(app) is pool            # made once
     finally:
         runs_api.shutdown_bench_pool(app)
+
+
+def test_old_run_gets_height_range_for_the_legend(client, runs_env):
+    import numpy as np
+    rid = make_run(runs_env)
+    d = next(runs_env.rglob("run.json")).parent
+    np.save(d / "result" / "height_um.npy", np.linspace(-1.0, 3.0, 10000).reshape(100, 100).astype(np.float32))
+    lo, hi = client.get(f"/api/runs/{rid}").json()["color_ranges"]["height_um"]
+    assert abs(lo - (-0.96)) < 0.01 and abs(hi - 2.96) < 0.01          # 1st and 99th percentile
+    stored = json.loads((d / "run.json").read_text())
+    assert "color_ranges" not in stored                                # read-only: the record on disk is unchanged
+
+
+def test_run_without_height_file_has_no_range(client, runs_env):
+    rid = make_run(runs_env, task="S2-b")
+    assert "color_ranges" not in client.get(f"/api/runs/{rid}").json()
