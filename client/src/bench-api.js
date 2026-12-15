@@ -32,3 +32,4 @@ export const startRun = (solver, task, seed, params) =>
     body: JSON.stringify({ solver, task, seed, params }),
   });
 export const runFileUrl = (runId, path) => `/api/runs/${encodeURIComponent(runId)}/files/${path}`;
+export const listJobs = () => request("/api/jobs").then((r) => r.jobs);

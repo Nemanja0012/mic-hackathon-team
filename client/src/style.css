@@ -145,3 +145,4 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 .swatches li.unused { opacity: 0.45; }
 .swatches small { color: var(--muted); }
 .swatches .sw-text { line-height: 1.15; }
+.box.wide { grid-column: 1 / -1; }

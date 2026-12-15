@@ -148,13 +148,18 @@ async def create_job(request: Request, kind: str = Form(...), file: UploadFile =
             raise _error(400, "meta.json lists no frames")
 
         job_id = jobs.make_id("upload", h.hexdigest(), kind, detector, json.dumps(clean, sort_keys=True))
-        state, created = jobs.create(job_id, kind, detector, clean, {"type": "upload", "size": size})
+        state, created = jobs.create(job_id, kind, detector, clean, {"type": "upload", "size": size, "task": meta.get("task"), "label": meta.get("label"), "n_frames": len(meta["frames"])})
         if created:
             tmp.replace(jobs.job_dir(job_id) / "input.zip")
             request.app.state.pool.submit(pipeline.run_job, job_id)
         return {"job_id": job_id}
     finally:
         tmp.unlink(missing_ok=True)
+
+
+@app.get("/api/jobs")
+def list_jobs():
+    return {"jobs": jobs.list_all()}
 
 
 @app.get("/api/jobs/{job_id}")
