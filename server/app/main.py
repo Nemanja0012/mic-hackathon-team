@@ -71,6 +71,11 @@ def _submit(request: Request, kind: str, detector: str, params: dict, source: di
     return job_id
 
 
+from .runs_api import router as runs_router  # noqa: E402  bench routes, see docs/decisions/0003
+
+app.include_router(runs_router)
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
