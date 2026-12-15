@@ -18,9 +18,9 @@ function fmt(v) {
 }
 
 function scoreCard(score) {
-  if (!score) return '<p class="hint">no score yet</p>';
+  if (!score) return '<h2>Score</h2><p class="hint">no score yet</p>';
   const rows = SCORE_KEYS.filter((k) => score[k] !== undefined);
-  return `<table class="runs-table compact"><tr><th>Measure</th><th>Value</th></tr>${rows.map((k) => `<tr><td>${labelOf(k)}</td><td><b>${fmt(score[k])}</b></td></tr>`).join("")}</table>`;
+  return `<table class="runs-table compact"><caption>Score</caption><tr><th>Measure</th><th>Value</th></tr>${rows.map((k) => `<tr><td>${labelOf(k)}</td><td><b>${fmt(score[k])}</b></td></tr>`).join("")}</table>`;
 }
 
 // The run's parameters as a table: task, solver, seed and the two times, with units in [ ].
@@ -32,7 +32,7 @@ function infoTable(run) {
     ["wall time [s]", run.wall_time_s != null ? run.wall_time_s.toFixed(1) : null],
   ].filter(([, v]) => v !== null && v !== undefined && v !== "");
   const params = Object.entries(run.params || {});
-  return `<table class="runs-table compact"><tr><th>Parameter</th><th>Value</th></tr>
+  return `<table class="runs-table compact"><caption>Image details</caption><tr><th>Parameter</th><th>Value</th></tr>
     ${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}
     ${params.map(([k, v]) => `<tr><td>${labelOf(k)}</td><td>${fmt(v)}</td></tr>`).join("")}</table>`;
 }
@@ -44,7 +44,7 @@ export function showBenchResults(app, runId) {
         <span class="grow">Run <code>${runId}</code> <span class="status" id="status">checking...</span></span>
         <button id="new" class="btn">${icons.plus} New run</button>
       </div>
-      <div id="info"></div>
+      <div class="run-summary"><div id="info"></div><div id="run-score"></div></div>
       <p id="error" class="error"></p>
     </div>
     <div id="result"></div>`;
@@ -87,15 +87,12 @@ export function showBenchResults(app, runId) {
   function render(run) {
     const box = $("result");
     const files = run.files || [];
-    const card = `<div class="box"><h2>${icons.sliders} Score</h2>${scoreCard(run.score)}</div>`;
-    if (run.status !== "done") {
-      box.innerHTML = card;
-      return null;
-    }
+    $("run-score").innerHTML = scoreCard(run.score);
+    if (run.status !== "done") return null;
     if (run.task.startsWith("S2")) {
       const hasErr = files.includes("diagnostics/height_error.png");
       const lim = run.diagnostics && run.diagnostics.height_error_p99_um;
-      const extra = (hasErr ? `<div class="box"><h2>${icons.alert} Height error (practice seeds)</h2><img src="${runFileUrl(runId, "diagnostics/height_error.png")}" alt="height error">${errorLegend(lim)}</div>` : "") + card;
+      const extra = hasErr ? `<div class="box"><h2>${icons.alert} Height error (practice seeds)</h2><img src="${runFileUrl(runId, "diagnostics/height_error.png")}" alt="height error">${errorLegend(lim)}</div>` : "";
       box.innerHTML = mapPanels({
         imageUrl: runFileUrl(runId, "result/image.png"),
         heightUrl: runFileUrl(runId, "result/height_preview.png"),
@@ -105,7 +102,7 @@ export function showBenchResults(app, runId) {
       attachPixelReadout(box, (x, y) => `/api/runs/${encodeURIComponent(runId)}/pixel?x=${x}&y=${y}`);
       return null;
     }
-    box.innerHTML = `<div class="panels"><div id="viewer-box"></div>${card}</div>`;
+    box.innerHTML = `<div id="viewer-box"></div>`;
     return showViewer($("viewer-box"), (name) => runFileUrl(runId, name), files);
   }
 
