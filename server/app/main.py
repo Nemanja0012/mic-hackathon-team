@@ -165,7 +165,8 @@ def job_status(job_id: str):
     pub = jobs.public(state)
     if state["status"] == "done" and state["kind"] == "s2" and "height_um.npy" in state.get("files", []):
         out = jobs.job_dir(job_id) / "out"
-        r = {"height_um": maps.range_of(out / "height_um.npy", 4), "wd_mm": maps.range_of(out / "focus_wd_mm.npy", 6)}
+        r = {"height_um": maps.range_of(out / "height_um.npy", 4), "wd_mm": maps.range_of(out / "focus_wd_mm.npy", 6),
+             "wd_levels": maps.wd_legend(out / "focus_wd_mm.npy") if (out / "focus_wd_mm.npy").is_file() else None}
         pub = {**pub, "color_ranges": {k: v for k, v in r.items() if v}}
     return pub
 

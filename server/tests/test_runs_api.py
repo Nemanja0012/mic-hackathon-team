@@ -152,6 +152,8 @@ def test_wd_preview_pixel_and_ranges(client, runs_env):
     assert "wd_mm" in info["color_ranges"] and "height_um" in info["color_ranges"]
     r = client.get(f"/api/runs/{rid}/wd_preview.png")
     assert r.status_code == 200 and r.content[:4] == b"\x89PNG"
+    lv = info["color_ranges"]["wd_levels"]
+    assert len(lv) == 40 and len({l["color"] for l in lv}) == 40 and lv == sorted(lv, key=lambda l: l["mm"])
     p = client.get(f"/api/runs/{rid}/pixel?x=3&y=2").json()
     assert abs(p["height_um"] - float(h[2, 3])) < 1e-5 and abs(p["focus_wd_mm"] - (5.8 - float(h[2, 3]) * 1e-3)) < 1e-5
     assert client.get(f"/api/runs/{rid}/pixel?x=99&y=2").status_code == 400
@@ -161,3 +163,21 @@ def test_pixel_without_maps_is_404(client, runs_env):
     rid = make_run(runs_env)
     assert client.get(f"/api/runs/{rid}/pixel?x=1&y=1").status_code == 404
     assert client.get(f"/api/runs/{rid}/wd_preview.png").status_code == 404
+
+
+def test_wd_map_is_discrete_one_colour_per_working_distance(client, runs_env):
+    import io
+    import numpy as np
+    from PIL import Image
+    rid = make_run(runs_env)
+    d = next(runs_env.rglob("run.json")).parent / "result"
+    levels = np.array([5.80, 5.81, 5.82, 5.83], np.float32)
+    wd = levels[np.arange(24).reshape(4, 6) % 4]
+    np.save(d / "height_um.npy", np.zeros((4, 6), np.float32))
+    np.save(d / "focus_wd_mm.npy", wd)
+    info = client.get(f"/api/runs/{rid}").json()
+    assert [l["mm"] for l in info["color_ranges"]["wd_levels"]] == [5.8, 5.81, 5.82, 5.83]
+    img = np.array(Image.open(io.BytesIO(client.get(f"/api/runs/{rid}/wd_preview.png").content)).convert("RGB"))
+    colours = {tuple(c) for c in img.reshape(-1, 3)}
+    assert len(colours) == 4                                              # exactly one colour per level
+    assert all(img[i, j].tolist() == img[0, j].tolist() for i in range(4) for j in range(6) if wd[i, j] == wd[0, j])

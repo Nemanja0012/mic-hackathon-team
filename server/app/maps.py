@@ -22,6 +22,64 @@ def _rgb(h: str):
 _STOPS = np.array([_rgb(h) for h in MAGMA], dtype=np.float32)
 
 
+def palette(n):
+    """n colours that are easy to tell apart. Neighbouring levels jump by the golden angle in hue and alternate
+    between lighter and darker, so two frames next to each other never look alike. Returns uint8 (n, 3)."""
+    import colorsys
+    out = []
+    for i in range(n):
+        hue = (i * 0.61803398875) % 1.0
+        light = 0.50 if i % 2 == 0 else 0.68
+        r, g, b = colorsys.hls_to_rgb(hue, light, 0.85)
+        out.append([round(r * 255), round(g * 255), round(b * 255)])
+    return np.array(out, dtype=np.uint8)
+
+
+def hexes(rgb):
+    return ["#%02x%02x%02x" % tuple(int(v) for v in c) for c in rgb]
+
+
+MAX_LEVELS = 40
+
+
+def wd_levels(path: Path):
+    """The distinct working distances in focus_wd_mm.npy, sorted ascending (short distance = high point). The
+    scored map holds one value per recorded frame, so this is one level per frame. A map with more than 40
+    different values is cut into 40 equal steps."""
+    a = np.asarray(load(path), np.float32)
+    a = a[np.isfinite(a)]
+    if a.size == 0:
+        return []
+    u = np.unique(a)
+    if len(u) > MAX_LEVELS:
+        u = np.linspace(float(u[0]), float(u[-1]), MAX_LEVELS)
+    return [float(v) for v in u]
+
+
+def wd_legend(path: Path):
+    lv = wd_levels(path)
+    cols = hexes(palette(len(lv)))
+    return [{"mm": round(v, 5), "color": c} for v, c in zip(lv, cols)]
+
+
+def colour_levels(x, levels):
+    """RGB uint8 of x, each pixel taking the colour of its nearest level. NaN is black."""
+    x = np.asarray(x, np.float64)
+    lv = np.asarray(levels, np.float64)
+    pal = palette(len(lv))
+    idx = np.abs(x[..., None] - lv).argmin(-1) if len(lv) <= 4 else _nearest(x, lv)
+    rgb = pal[idx]
+    rgb[~np.isfinite(x)] = 0
+    return rgb
+
+
+def _nearest(x, lv):
+    xs = np.nan_to_num(x, nan=lv[0])
+    i = np.searchsorted(lv, xs).clip(1, len(lv) - 1)
+    left, right = lv[i - 1], lv[i]
+    return np.where(np.abs(xs - left) <= np.abs(right - xs), i - 1, i)
+
+
 def colour(x, lo, hi):
     """RGB uint8 of x scaled to [lo, hi] on the magma stops. NaN is black."""
     x = np.asarray(x, np.float64)
@@ -53,8 +111,9 @@ def range_of(path: Path, digits: int):
     return [round(float(lo), digits), round(float(hi), digits)]
 
 
-def wd_preview_png(folder: Path, cache_name: str = "wd_preview.png") -> Path | None:
-    """Colour preview of focus_wd_mm.npy, written next to it on first use. None if there is no such map."""
+def wd_preview_png(folder: Path, cache_name: str = "wd_levels.png") -> Path | None:
+    """Discrete colour preview of focus_wd_mm.npy (one colour per working distance), written next to it on first
+    use. None if there is no such map."""
     npy = folder / "focus_wd_mm.npy"
     if not npy.is_file():
         return None
@@ -62,10 +121,11 @@ def wd_preview_png(folder: Path, cache_name: str = "wd_preview.png") -> Path | N
     if png.is_file() and png.stat().st_mtime >= npy.stat().st_mtime:
         return png
     from PIL import Image
-    wd = np.asarray(load(npy), np.float64)
-    lo, hi = range_of(npy, 6)
+    levels = wd_levels(npy)
+    if not levels:
+        return None
     buf = io.BytesIO()
-    Image.fromarray(colour(wd, lo, hi)).save(buf, format="PNG", compress_level=1)
+    Image.fromarray(colour_levels(np.asarray(load(npy), np.float64), levels)).save(buf, format="PNG", compress_level=1)
     tmp = png.with_suffix(".tmp")
     tmp.write_bytes(buf.getvalue())
     tmp.replace(png)

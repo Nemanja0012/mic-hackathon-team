@@ -154,10 +154,18 @@ def get_run(run_id: str):
         if "height_um" not in have:                                   # runs made before the range was stored
             add["height_um"] = maps.range_of(res / "height_um.npy", 4)
         add["wd_mm"] = maps.range_of(res / "focus_wd_mm.npy", 6)
+        add["wd_levels"] = _levels(res / "focus_wd_mm.npy")
         add = {k: v for k, v in add.items() if v}
         if add:
             info = {**info, "color_ranges": {**have, **add}}
     return info
+
+
+def _levels(path: Path):
+    try:
+        return maps.wd_legend(path) if path.is_file() else None
+    except (OSError, ValueError):
+        return None
 
 
 @router.get("/api/runs/{run_id}/wd_preview.png")
