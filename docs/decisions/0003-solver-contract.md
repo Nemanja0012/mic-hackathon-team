@@ -144,6 +144,38 @@ the meter.
 
 Both baselines produce the same run record, so the same report and the same replay page work for both.
 
+## Relation to the team plan
+
+The team plan for 3.23 (Google Doc "Challenge 3.23: SEM Surface Reconstruction" in the shared Drive) describes one
+classical workflow per task and a web app. It fits this contract as a special case, with no conflict:
+
+| In the plan | Here |
+|---|---|
+| S2 focus-stacking baseline on S2-a | `solvers/s2_stack_baseline` (wraps `acquisition/run_s2.py`) |
+| S3 tilt series on S3-b, features plus known geometry, then a dense PLY | `solvers/s3_tilt_baseline` |
+| Track in-focus fraction, height RMS, P and R, instrument time | columns of the bench report |
+| Report acquisition and processing time separately | `instrument_time_s` and `wall_time_s` in `run.json` |
+| Optional: fewer WD steps or views, InLens vs SE2 | the same solver run with different `params`; the report compares them |
+| Optional: high-magnification detail for S3 | a parameter or a separate solver, scored the same way |
+| Simulator truth only for evaluation | the instrument wrapper blocks truth calls inside solvers |
+| First milestone: S2-a and S3-b with a score, web demo on both uploads | `bench.run --seeds smoke` on S2-a and S3-b, plus the existing web app |
+
+Three notes from the first S2 numbers in `docs/EXPERIMENTS.md` that the plan does not cover yet:
+
+1. **Height accuracy decides S2, not frame count.** On S2-a (seed 3) the score is 0.948 in focus x
+   1/(1 + 1693 nm / 100 nm) x 1/(1 + 33 s / 600 s): the height term costs a factor of 18, the time term 5 %. On S2-c
+   the height term costs a factor of 247. "Sharpest frame, its WD is the height" gives the height only to the WD
+   step, so the main S2 work is a finer height: interpolate the sharpness peak between frames, sample more densely
+   where needed, possibly add stereo or the aBSD.
+2. **Fewer images can win at most a few percent.** At 30 to 50 s the time factor is already 0.92 to 0.95 (S2) and
+   S3 allows 1800 s. More frames, a smaller WD step, are cheap and can help a lot: S2-b had only 9.6 % of pixels in
+   focus with a 2 µm step.
+3. **One upload format.** The plan suggests "a ZIP of images with a CSV". `INTERFACES.md` already defines the frame
+   set with `meta.json`, and the web app backend reads a ZIP of that. We keep the frame set and do not add a CSV.
+
+Continuous tilt (frames during stage motion) is worth a 10-minute check before anyone builds on it. We have not
+seen motion during a frame in the harness code, where a stage move looks like a single timed event.
+
 ## Consequences
 
 - New folders: `bench/` (episode, instrument wrapper, run, report, viewer) and `solvers/` (one folder per solver,
@@ -175,5 +207,5 @@ Both baselines produce the same run record, so the same report and the same repl
 1. `bench/episode.py` with the metered, logged instrument, `bench/run.py`, and `solvers/s2_stack_baseline`.
    Done when `smoke` on S2-a writes a run record whose score matches `python -m acquisition.run_s2 S2-a 3 harness`.
 2. Static replay page.
-3. `solvers/s3_topview_baseline`.
+3. `solvers/s3_topview_baseline` as a quick floor, then `solvers/s3_tilt_baseline` from the team plan (S3-b).
 4. `solvers/llm_agent` with one provider, on `smoke` only at first.
