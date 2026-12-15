@@ -1,0 +1,102 @@
+// Start screen: S2/S3 tabs, a zip upload area, and the built-in examples.
+import { listExamples, runExample } from "./api.js";
+import { pending } from "./state.js";
+import { icons } from "./icons.js";
+
+export function showStart(app) {
+  app.innerHTML = `
+    <div>
+      <h2 class="page-title">Start a reconstruction</h2>
+      <p class="page-sub">Choose the task, then upload a frame set or run a built-in example.</p>
+    </div>
+    <div class="tabs">
+      <button id="tab-s2">${icons.stack} S2 focus stack</button>
+      <button id="tab-s3">${icons.cube} S3 tilt series</button>
+    </div>
+    <div class="grid-2">
+      <div class="box">
+        <h2>${icons.upload} Upload a frame set</h2>
+        <div class="dropzone" id="drop">${icons.upload}Drop a .zip here or click to choose one</div>
+        <input type="file" id="file" accept=".zip" hidden />
+        <div class="file-chip empty" id="chip">${icons.file}<span id="file-info">No file chosen.</span></div>
+        <button id="next" class="btn primary" disabled>Next: settings ${icons.next}</button>
+      </div>
+      <div class="box">
+        <h2>${icons.flask} Built-in examples</h2>
+        <div id="examples">loading...</div>
+        <p id="example-error" class="error"></p>
+      </div>
+    </div>`;
+
+  const $ = (id) => document.getElementById(id);
+  const drop = $("drop");
+  const input = $("file");
+
+  function refresh() {
+    $("tab-s2").classList.toggle("active", pending.kind === "s2");
+    $("tab-s3").classList.toggle("active", pending.kind === "s3");
+    $("file-info").textContent = pending.file
+      ? `${pending.file.name} (${(pending.file.size / 1048576).toFixed(1)} MB)`
+      : "No file chosen.";
+    $("chip").classList.toggle("empty", !pending.file);
+    $("next").disabled = !pending.file;
+    renderExamples();
+  }
+
+  function choose(file) {
+    if (file && !file.name.toLowerCase().endsWith(".zip")) {
+      $("file-info").textContent = "That is not a .zip file.";
+      return;
+    }
+    pending.file = file || null;
+    refresh();
+  }
+
+  $("tab-s2").onclick = () => { pending.kind = "s2"; refresh(); };
+  $("tab-s3").onclick = () => { pending.kind = "s3"; refresh(); };
+  drop.onclick = () => input.click();
+  input.onchange = () => choose(input.files[0]);
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = (e) => {
+    e.preventDefault();
+    drop.classList.remove("over");
+    choose(e.dataTransfer.files[0]);
+  };
+  $("next").onclick = () => { location.hash = "#/settings"; };
+
+  let examples = null;
+  function renderExamples() {
+    const box = $("examples");
+    if (examples === null) return;
+    const mine = examples.filter((e) => e.kind === pending.kind);
+    box.innerHTML = "";
+    if (!mine.length) box.textContent = "No examples for this tab.";
+    for (const ex of mine) {
+      const row = document.createElement("div");
+      row.className = "example";
+      row.innerHTML = `${ex.kind === "s2" ? icons.stack : icons.cube}<span class="grow">${ex.name}</span><button class="btn primary">${icons.play} Run example</button>`;
+      const btn = row.querySelector("button");
+      btn.onclick = async () => {
+        btn.disabled = true;
+        btn.textContent = "Starting...";
+        $("example-error").textContent = "";
+        try {
+          const { job_id } = await runExample(ex.name);
+          location.hash = "#/job/" + job_id;
+        } catch (e) {
+          $("example-error").textContent = e.message;
+          btn.disabled = false;
+          btn.innerHTML = icons.play + " Run example";
+        }
+      };
+      box.appendChild(row);
+    }
+  }
+
+  listExamples()
+    .then((r) => { examples = r.examples; renderExamples(); })
+    .catch((e) => { $("examples").textContent = ""; $("example-error").textContent = e.message; });
+
+  refresh();
+}

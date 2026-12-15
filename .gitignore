@@ -46,3 +46,6 @@ Thumbs.db
 # Server job storage
 server/data/
 .venv/
+
+# Bench run records (share interesting ones via Drive)
+runs/

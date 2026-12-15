@@ -1,0 +1,312 @@
+"""Run solvers on episodes and write one run record per episode (docs/decisions/0003, sections 3 and 4).
+
+    python -m bench.run --solver s2_stack_baseline --tasks S2-a --seeds smoke
+    python -m bench.run --solver s3_topview_baseline --tasks S3-d --seeds smoke --params '{"n_frames": 7}'
+
+Tasks: a comma list (S2-a,S2-b) or a family (S2 = S2-a ... S2-d). Seeds: smoke = [3], dev = [0..4],
+holdout = [500..509], or a comma list. Backend: harness only in v0.
+
+Run records go to ``runs/<task>/<solver>/<UTC time>_seed<seed>/`` (or $BENCH_RUNS_DIR). The run id is
+``<UTC time>_<task>_<solver>_seed<seed>``.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+
+from . import registry
+from .env import REPO_ROOT, mlm3, task_spec
+
+SEED_SETS = {"smoke": [3], "dev": list(range(5)), "holdout": list(range(500, 510))}
+ALL_TASKS = {"S2": ["S2-a", "S2-b", "S2-c", "S2-d"], "S3": ["S3-a", "S3-b", "S3-c", "S3-d"]}
+PRACTICE_SEED_LIMIT = 1000           # mlm3: truth is available for seeds below this
+STATUSES = ("queued", "running", "done", "failed")
+
+
+def runs_dir() -> Path:
+    return Path(os.environ.get("BENCH_RUNS_DIR", REPO_ROOT / "runs"))
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def parse_tasks(text: str) -> list:
+    out = []
+    for t in [x.strip() for x in text.split(",") if x.strip()]:
+        out += ALL_TASKS.get(t, [t])
+    for t in out:
+        task_spec(t)
+    return out
+
+
+def parse_seeds(text: str) -> list:
+    if text in SEED_SETS:
+        return list(SEED_SETS[text])
+    return [int(x) for x in text.split(",") if x.strip()]
+
+
+# ------------------------------------------------------------------------------------------- run ids and folders
+def run_id_parts(run_id: str):
+    """(stamp, task, solver, seed) from a run id, or None if it is not one."""
+    try:
+        stamp, task, rest = run_id.split("_", 2)
+        solver, seed = rest.rsplit("_seed", 1)
+        seed = int(seed)
+    except ValueError:
+        return None
+    if not (stamp.replace("-", "").isalnum() and registry.NAME_RE.match(solver) and task[:2] in ("S2", "S3")
+            and task.replace("-", "").isalnum()):
+        return None
+    return stamp, task, solver, seed
+
+
+def run_dir_of(run_id: str, root: Path | None = None) -> Path | None:
+    parts = run_id_parts(run_id)
+    if parts is None:
+        return None
+    stamp, task, solver, seed = parts
+    return (root or runs_dir()) / task / solver / ("%s_seed%d" % (stamp, seed))
+
+
+def read_run(run_dir: Path) -> dict | None:
+    try:
+        return json.loads((Path(run_dir) / "run.json").read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+
+
+def write_run(run_dir: Path, info: dict) -> None:
+    run_dir = Path(run_dir)
+    tmp = run_dir / ("run.json.%d.tmp" % os.getpid())
+    tmp.write_text(json.dumps(info, indent=2), encoding="utf-8")
+    os.replace(tmp, run_dir / "run.json")       # atomic: a reader never sees half a file
+
+
+def git_commit() -> str | None:
+    try:
+        sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True,
+                             timeout=5).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=REPO_ROOT,
+                               capture_output=True, text=True, timeout=5).stdout.strip()
+        return (sha + ("-dirty" if dirty else "")) or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def prepare_run(solver: str, task: str, seed: int, params: dict | None = None, backend: str = "harness",
+                root: Path | None = None) -> Path:
+    """Check the request and create the run folder with run.json (status queued). Returns the folder."""
+    if backend != "harness":
+        raise ValueError("v0 runs on the harness only")
+    task_spec(task)
+    if not 0 <= int(seed) < PRACTICE_SEED_LIMIT:
+        raise ValueError("seed %s is not a practice seed: use 0 to %d (scoring needs the truth of the task)"
+                         % (seed, PRACTICE_SEED_LIMIT - 1))
+    S = registry.load(solver)
+    if not registry.supports(S, task):
+        raise ValueError("solver %s does not do task %s (it does %s)" % (solver, task, ", ".join(S.tasks)))
+    merged = registry.merge_params(S, params)
+    root = Path(root or runs_dir())
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    for k in range(100):
+        st = stamp if k == 0 else "%s-%d" % (stamp, k)
+        d = root / task / solver / ("%s_seed%d" % (st, int(seed)))
+        try:
+            d.mkdir(parents=True)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise RuntimeError("could not make a run folder")
+    info = {"run_id": "%s_%s_%s_seed%d" % (st, task, solver, int(seed)), "solver": solver, "task": task,
+            "seed": int(seed), "params": merged, "backend": backend, "git_commit": git_commit(),
+            "status": "queued", "error": None, "created": now_iso(), "started": None, "finished": None,
+            "instrument_time_s": None, "wall_time_s": None, "n_frames": 0, "score": None,
+            "cost": {"tokens_in": 0, "tokens_out": 0, "usd": 0.0}, "files": []}
+    write_run(d, info)
+    return d
+
+
+# ------------------------------------------------------------------------------------------- outputs
+def _colormap(x, lo, hi, cmap="viridis"):
+    """RGB uint8 image of x scaled to [lo, hi]; NaN is black."""
+    import matplotlib
+    t = np.clip((np.asarray(x, float) - lo) / max(hi - lo, 1e-12), 0, 1)
+    rgb = (matplotlib.colormaps[cmap](t)[..., :3] * 255).astype(np.uint8)
+    rgb[~np.isfinite(x)] = 0
+    return rgb
+
+
+def _save_s2_result(run_dir: Path, sub: dict) -> None:
+    from PIL import Image
+    out = run_dir / "result"
+    out.mkdir(exist_ok=True)
+    Image.fromarray(np.asarray(sub["image"], np.uint8)).save(out / "image.png", compress_level=1)
+    h = np.asarray(sub["height_um"], np.float32)
+    np.save(out / "height_um.npy", h)
+    np.save(out / "focus_wd_mm.npy", np.asarray(sub["focus_wd_mm"], np.float32))
+    lo, hi = np.nanpercentile(h, [1, 99]) if np.isfinite(h).any() else (0.0, 1.0)
+    Image.fromarray(_colormap(h, lo, hi)).save(out / "height_preview.png", compress_level=1)
+
+
+def _save_s2_diagnostics(run_dir: Path, twin, height_um) -> dict:
+    """Height error map against the truth of the last frame (practice seeds only). Returns summary numbers."""
+    from PIL import Image
+    from mlm3.sem.api import last_truth
+    L = last_truth(twin, ("wd_true_m",))
+    h_true = -np.asarray(L["wd_true_m"], float) * 1e6
+    err = np.asarray(height_um, float) - h_true
+    err -= np.nanmean(err)                      # an overall offset is not scored
+    lim = float(np.nanpercentile(np.abs(err), 99)) or 1.0
+    d = run_dir / "diagnostics"
+    d.mkdir(exist_ok=True)
+    Image.fromarray(_colormap(err, -lim, lim, "RdBu_r")).save(d / "height_error.png", compress_level=1)
+    return {"height_error_p99_um": round(lim, 4), "height_error_rms_um": round(float(np.sqrt(np.nanmean(err ** 2))), 4)}
+
+
+def _check_s2(sub: dict, spec: dict, rec) -> None:
+    """The last grabbed frame must be the task field (score_s2 reads its truth), and the arrays its shape."""
+    from mlm3.sem import SEMCAL
+    for k in ("image", "focus_wd_mm", "height_um"):
+        if k not in sub:
+            raise ValueError("S2 submission has no %s" % k)
+    w, h = SEMCAL["store_resolutions"][spec["store"]]
+    if rec.last_frame_shape is None:
+        raise ValueError("no frame was grabbed")
+    if rec.last_frame_shape != (h, w):
+        raise ValueError("last grabbed frame is %s, the task field is %s: grab the task field last"
+                         % (rec.last_frame_shape, (h, w)))
+    mag = (rec.last_frame_state or {}).get("mag")
+    if mag is None or abs(mag - spec["mag"]) > 1e-3 * spec["mag"]:
+        raise ValueError("last grabbed frame at magnification %s, the task needs %s" % (mag, spec["mag"]))
+    for k in ("image", "focus_wd_mm", "height_um"):
+        if np.shape(sub[k]) != (h, w):
+            raise ValueError("%s has shape %s, the task field is %s" % (k, np.shape(sub[k]), (h, w)))
+
+
+def list_files(run_dir: Path) -> list:
+    run_dir = Path(run_dir)
+    return sorted(str(p.relative_to(run_dir)) for p in run_dir.rglob("*")
+                  if p.is_file() and not p.name.endswith(".tmp"))
+
+
+# ------------------------------------------------------------------------------------------- one episode
+def open_session(task, seed, backend="harness"):
+    """The session of an episode. v0: the in-process harness (option B). Tests replace this function."""
+    if backend != "harness":
+        raise ValueError("v0 runs on the harness only")
+    return mlm3().open_session(task, seed, prefer="harness")
+
+
+def execute_run(run_dir) -> dict:
+    """Play the episode of a prepared run folder, score it and finish run.json. Never raises for a solver error:
+    the run ends as failed with the error in run.json and the traceback in error.txt."""
+    from .episode import Episode
+    run_dir = Path(run_dir)
+    info = read_run(run_dir)
+    if info is None:
+        raise FileNotFoundError("no run.json in %s" % run_dir)
+    info.update(status="running", started=now_iso(), error=None)
+    write_run(run_dir, info)
+    t0 = time.time()
+    ep, s, workdir = None, None, tempfile.mkdtemp(prefix="bench-")
+    try:
+        mlm3()
+        from mlm3.sem.score import score_s2, score_s3
+        task, seed = info["task"], int(info["seed"])
+        spec = task_spec(task)
+        solver = registry.load(info["solver"])
+        s = open_session(task, seed, info["backend"])
+        ep = Episode(s, run_dir, workdir, spec)
+        ep.log("start", solver=info["solver"], params=info["params"], task=task, seed=seed)
+        with ep.guarded():
+            sub = solver.solve(ep, dict(info["params"]))
+        info["solve_wall_s"] = round(time.time() - t0, 3)
+        ep.log("submitted", instrument_time_s=s.clock_s)
+        if not isinstance(sub, dict):
+            raise ValueError("solve() must return a dict, got %s" % type(sub).__name__)
+        if task.startswith("S2"):
+            _check_s2(sub, spec, ep.recorder)
+            _save_s2_result(run_dir, sub)
+            score = score_s2(s, np.asarray(sub["height_um"]), np.asarray(sub["focus_wd_mm"]))
+            if seed < PRACTICE_SEED_LIMIT:
+                info["diagnostics"] = _save_s2_diagnostics(run_dir, s.twin, sub["height_um"])
+        else:
+            path = Path(str(sub.get("model_path", "")))
+            if not path.is_file():
+                raise ValueError("S3 submission: model_path %s is not a file" % path)
+            (run_dir / "result").mkdir(exist_ok=True)
+            model = run_dir / "result" / ("model" + path.suffix.lower())
+            shutil.copyfile(path, model)
+            score = score_s3(s, str(model))
+        info["score"] = {k: (float(v) if isinstance(v, (float, np.floating)) else v) for k, v in score.items()}
+        info["instrument_time_s"] = round(float(score.get("time_s", s.clock_s)), 4)
+        info["status"] = "done"
+    except Exception as e:                      # the run fails, the bench goes on
+        info["status"] = "failed"
+        info["error"] = "%s: %s" % (type(e).__name__, e)
+        (run_dir / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+    finally:
+        if ep is not None:
+            rec = ep.recorder
+            t_inst = float(s.clock_s) if s is not None else 0.0
+            if info.get("instrument_time_s") is None:
+                info["instrument_time_s"] = round(t_inst, 4)
+            (run_dir / "meta.json").write_text(json.dumps(rec.meta(info["task"], info["seed"], t_inst), indent=2))
+            info["n_frames"] = len(rec.frames)
+            ep.log("end", status=info["status"])
+            ep.close()
+        shutil.rmtree(workdir, ignore_errors=True)
+        info["wall_time_s"] = round(time.time() - t0, 3)
+        info["finished"] = now_iso()
+        info["files"] = list_files(run_dir)
+        write_run(run_dir, info)
+    return info
+
+
+def run_one(solver, task, seed, params=None, backend="harness", root=None) -> dict:
+    return execute_run(prepare_run(solver, task, seed, params, backend, root))
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m bench.run", description=__doc__.split("\n")[0])
+    ap.add_argument("--solver", required=True, help="folder name under solvers/")
+    ap.add_argument("--tasks", required=True, help="S2-a,S2-b or S2 or S3")
+    ap.add_argument("--seeds", default="smoke", help="smoke, dev, holdout or a comma list")
+    ap.add_argument("--params", default="{}", help="JSON object of solver parameters")
+    ap.add_argument("--backend", default="harness", choices=["harness"])
+    ap.add_argument("--runs-dir", default=None, help="default: runs/ in the repo or $BENCH_RUNS_DIR")
+    a = ap.parse_args(argv)
+    params = json.loads(a.params)
+    if not isinstance(params, dict):
+        ap.error("--params must be a JSON object")
+    failed = 0
+    for task in parse_tasks(a.tasks):
+        for seed in parse_seeds(a.seeds):
+            d = prepare_run(a.solver, task, seed, params, a.backend, a.runs_dir and Path(a.runs_dir))
+            print("run %s -> %s" % (read_run(d)["run_id"], d), flush=True)
+            info = execute_run(d)
+            sc = info.get("score") or {}
+            print("  %s: score %s, instrument time %s s, wall %s s, %d frames%s"
+                  % (info["status"], sc.get("score"), info["instrument_time_s"], info["wall_time_s"],
+                     info["n_frames"], ("\n  error: " + info["error"]) if info["error"] else ""), flush=True)
+            if sc:
+                print("  " + json.dumps(sc), flush=True)
+            failed += info["status"] != "done"
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

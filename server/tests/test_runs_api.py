@@ -1,0 +1,120 @@
+import json
+import sys
+from datetime import datetime, timezone
+
+import pytest
+
+from app import config
+
+
+@pytest.fixture
+def runs_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("BENCH_RUNS_DIR", str(tmp_path / "runs"))
+    sys.path.insert(0, str(config.REPO_ROOT))
+    return tmp_path / "runs"
+
+
+def make_run(root, task="S2-a", solver="s2_stack_baseline", seed=3, status="done", created=None, stamp=None):
+    stamp = stamp or "20261215T100000Z"
+    d = root / task / solver / f"{stamp}_seed{seed}"
+    (d / "result").mkdir(parents=True)
+    (d / "result" / "image.png").write_bytes(b"png")
+    info = {"run_id": f"{stamp}_{task}_{solver}_seed{seed}", "task": task, "solver": solver, "seed": seed,
+            "status": status, "score": {"score": 0.05}, "created": created or "2026-12-15T10:00:00+00:00", "params": {}}
+    (d / "run.json").write_text(json.dumps(info))
+    return info["run_id"]
+
+
+def test_solvers(client, runs_env):
+    names = {s["name"]: s for s in client.get("/api/solvers").json()["solvers"]}
+    assert names["s2_stack_baseline"]["params"] == {"step_factor": 1.0}
+    assert names["s3_topview_baseline"]["tasks"] == ["S3"]
+
+
+def test_list_get_files(client, runs_env):
+    rid = make_run(runs_env)
+    make_run(runs_env, task="S2-b")
+    assert len(client.get("/api/runs").json()["runs"]) == 2
+    assert [r["run_id"] for r in client.get("/api/runs?task=S2-a").json()["runs"]] == [rid]
+    assert client.get(f"/api/runs/{rid}").json()["status"] == "done"
+    r = client.get(f"/api/runs/{rid}/files/result/image.png")
+    assert r.status_code == 200 and r.content == b"png" and "immutable" in r.headers["cache-control"]
+    assert client.get(f"/api/runs/{rid}/files/../../run.json").status_code in (404,)
+    assert client.get(f"/api/runs/{rid}/files/nope.png").status_code == 404
+    assert client.get("/api/runs/bogus").status_code == 404
+
+
+def test_running_files_not_cached(client, runs_env):
+    rid = make_run(runs_env, status="running")
+    assert client.get(f"/api/runs/{rid}/files/result/image.png").headers["cache-control"] == "no-store"
+
+
+def test_start_validates(client, runs_env):
+    assert client.post("/api/runs/start", json={"solver": "nope", "task": "S2-a"}).status_code == 400
+    assert client.post("/api/runs/start", json={"solver": "s2_stack_baseline", "task": "S3-a"}).status_code == 400
+    r = client.post("/api/runs/start", json={"solver": "s2_stack_baseline", "task": "S2-a", "params": {"x": 1}})
+    assert r.status_code == 400
+
+
+class FakePool:
+    """Stands in for the bench pool so no real run starts."""
+
+    def __init__(self):
+        self.submitted = []
+
+    def submit(self, fn, *args):
+        self.submitted.append(args)
+
+
+def now_iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def test_secret_seed_is_refused_up_front(client, runs_env):
+    r = client.post("/api/runs/start", json={"solver": "s2_stack_baseline", "task": "S2-a", "seed": 1000})
+    assert r.status_code == 400 and "practice seed" in r.json()["error"]
+
+
+def test_run_cap(client, runs_env, monkeypatch):
+    from app import runs_api
+    pool = FakePool()
+    monkeypatch.setattr(runs_api, "bench_pool", lambda app: pool)
+    monkeypatch.setattr(runs_api, "MAX_ACTIVE_RUNS", 2)
+    make_run(runs_env, status="queued", created=now_iso(), stamp="20261215T100001Z")
+    make_run(runs_env, status="running", created=now_iso(), stamp="20261215T100002Z")
+    r = client.post("/api/runs/start", json={"solver": "s2_stack_baseline", "task": "S2-a"})
+    assert r.status_code == 429 and "limit is 2" in r.json()["error"] and not pool.submitted
+
+
+def test_stale_and_finished_runs_do_not_count(client, runs_env, monkeypatch):
+    from app import runs_api
+    pool = FakePool()
+    monkeypatch.setattr(runs_api, "bench_pool", lambda app: pool)
+    monkeypatch.setattr(runs_api, "MAX_ACTIVE_RUNS", 1)
+    make_run(runs_env, status="running", created="2026-12-15T00:00:00+00:00", stamp="20261215T100001Z")  # old crash
+    make_run(runs_env, status="done", created=now_iso(), stamp="20261215T100002Z")
+    r = client.post("/api/runs/start", json={"solver": "s2_stack_baseline", "task": "S2-a"})
+    assert r.status_code == 200 and len(pool.submitted) == 1
+
+
+def test_recover_interrupted_runs(runs_env):
+    from app import runs_api
+    a = make_run(runs_env, status="running", created=now_iso(), stamp="20261215T100001Z")
+    b = make_run(runs_env, status="queued", created=now_iso(), stamp="20261215T100002Z")
+    c = make_run(runs_env, status="done", stamp="20261215T100003Z")
+    assert runs_api.recover_interrupted() == 2
+    from bench import run
+    for rid, want in ((a, "failed"), (b, "failed"), (c, "done")):
+        assert run.read_run(run.run_dir_of(rid))["status"] == want
+    assert "restart" in run.read_run(run.run_dir_of(a))["error"]
+
+
+def test_bench_pool_is_separate_from_the_job_pool(client):
+    from app import runs_api
+    app = client.app
+    pool = runs_api.bench_pool(app)
+    try:
+        assert pool is not app.state.pool and pool._max_workers == 1
+        assert runs_api.bench_pool(app) is pool            # made once
+    finally:
+        runs_api.shutdown_bench_pool(app)
