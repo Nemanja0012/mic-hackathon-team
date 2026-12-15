@@ -76,3 +76,37 @@ def cleanup(ttl_hours: float) -> int:
         except OSError:
             pass
     return removed
+
+
+def summary(state: dict) -> dict:
+    """What the job list shows. Older jobs have no task or label in their record, so read them from input.zip."""
+    src = state.get("source") or {}
+    info = {"task": src.get("task"), "label": src.get("label"), "n_frames": src.get("n_frames")}
+    if src.get("type") == "upload" and info["task"] is None:
+        try:
+            import zipfile
+            zp = job_dir(state["job_id"]) / "input.zip"
+            with zipfile.ZipFile(zp) as zf:
+                name = next(n for n in zf.namelist() if n.endswith("meta.json") and n.count("/") <= 1)
+                meta = json.loads(zf.read(name))
+            info = {"task": meta.get("task"), "label": meta.get("label"), "n_frames": len(meta.get("frames", []))}
+        except (OSError, StopIteration, ValueError, KeyError):
+            pass
+    if src.get("type") == "example":
+        info["label"] = info["label"] or src.get("name")
+    return {"job_id": state["job_id"], "kind": state.get("kind"), "status": state.get("status"), "mock": state.get("mock"),
+            "created": state.get("created"), "finished": state.get("finished"),
+            "source": src.get("type"), "total_s": (state.get("timings") or {}).get("total_s"), **info}
+
+
+def list_all() -> list[dict]:
+    """All jobs on disk, newest first."""
+    out = []
+    if config.JOBS_DIR.is_dir():
+        for d in config.JOBS_DIR.iterdir():
+            if d.is_dir():
+                s = read(d.name)
+                if s:
+                    out.append(summary(s))
+    out.sort(key=lambda j: j.get("created") or "", reverse=True)
+    return out
