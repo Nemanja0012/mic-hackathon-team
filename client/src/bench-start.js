@@ -2,18 +2,19 @@
 // parameters, start a run on the harness, and see recent runs.
 import { listSolvers, listRuns, startRun, TASKS_OF } from "./bench-api.js";
 import { icons } from "./icons.js";
+import { labelOf } from "./units.js";
 
+// One table row per parameter: name with its unit in [ ], then the input.
 function fieldRow(key, value) {
   const id = "p-" + key;
-  const label = key.replace(/_/g, " ");
+  const label = labelOf(key);
   if (typeof value === "boolean") {
-    return `<label class="choice"><input type="checkbox" id="${id}" ${value ? "checked" : ""}> ${label}</label>`;
+    return `<tr><td><label for="${id}">${label}</label></td><td><input type="checkbox" id="${id}" ${value ? "checked" : ""}></td></tr>`;
   }
   const escaped = String(value).replace(/"/g, "&quot;");
   const type = typeof value === "number" ? "number" : "text";
   const step = typeof value === "number" ? ' step="any"' : "";
-  return `<label class="field grow"><span class="name">${label}</span>
-    <input type="${type}" id="${id}" value="${escaped}"${step}></label>`;
+  return `<tr><td><label for="${id}">${label}</label></td><td><input type="${type}" id="${id}" value="${escaped}"${step}></td></tr>`;
 }
 
 function readParams(defaults) {
@@ -76,7 +77,7 @@ export function showBenchStart(app) {
     current = solver;
     const entries = Object.entries(solver.params || {});
     $("params").innerHTML = entries.length
-      ? entries.map(([k, v]) => `<div class="row">${fieldRow(k, v)}</div>`).join("")
+      ? `<table class="runs-table"><tr><th>Parameter</th><th>Value</th></tr>${entries.map(([k, v]) => fieldRow(k, v)).join("")}</table>`
       : '<p class="hint">this solver has no parameters</p>';
     $("start").disabled = false;
   }
