@@ -15,11 +15,18 @@
 #   MLM3_REF     MLM3_Challenges commit or branch              (default 7043f1d, tested)
 #   SWAP_GB      swap file size if the VM has no swap file     (default 4)
 #   AUTH_USER    basic-auth user name                          (default team)
+#   WEBAPP       1 = also run our web app (server/ and client/) (default 0)
+#   APP_PORT     local port of the web app                     (default 8600)
+#   APP_WORKERS  parallel reconstruction jobs                  (default 2)
+#   APP_MEM      memory limit of the web app service           (default 2G)
+#   APP_UPLOAD_MB  largest upload the web app accepts          (default 500)
+#   APP_REPO     git URL of the app code (public repos only; default: none, see "Web app" in README.md)
 #
 # Layout: everything in /opt/mh3, services run as user mh3.
 #   twin N:    EM API 127.0.0.1:(8200 + 100 N), page +10      -> https://twinN.<DOMAIN>
 #   MCP N:     127.0.0.1:(8000 + N)/mcp                        -> https://mcpN.<DOMAIN>/mcp
 #   Jupyter:   127.0.0.1:8888                                  -> https://jupyter.<DOMAIN>
+#   Web app:   127.0.0.1:8600 (WEBAPP=1)                       -> https://app.<DOMAIN>
 # The basic-auth password is generated once and written to /root/mh3-credentials.txt (never printed).
 set -euo pipefail
 
@@ -28,9 +35,18 @@ EDMORE_REF=${EDMORE_REF:-82263a1}
 MLM3_REF=${MLM3_REF:-7043f1d}
 SWAP_GB=${SWAP_GB:-4}
 AUTH_USER=${AUTH_USER:-team}
+WEBAPP=${WEBAPP:-0}
+APP_PORT=${APP_PORT:-8600}
+APP_WORKERS=${APP_WORKERS:-2}
+APP_MEM=${APP_MEM:-2G}
+APP_UPLOAD_MB=${APP_UPLOAD_MB:-500}
+APP_REPO=${APP_REPO:-}
 PUBLIC_IP=${PUBLIC_IP:-$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')}
 DOMAIN=${DOMAIN:-${PUBLIC_IP//./-}.sslip.io}
 BASE=/opt/mh3
+APP_DIR=$BASE/app            # the repository (server/, client/, ...)
+APP_VENV=$BASE/app-venv      # its own environment, so the twins' packages are never touched
+APP_DATA=$BASE/app-data      # job results of the web app
 CREDS=/root/mh3-credentials.txt
 
 say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -39,6 +55,16 @@ die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run as root"
 [[ "$TWINS" =~ ^[1-4]$ ]] || die "TWINS must be 1 to 4"
 [ -n "$PUBLIC_IP" ] || die "could not find the public IP, set PUBLIC_IP"
+[[ "$WEBAPP" =~ ^[01]$ ]] || die "WEBAPP must be 0 or 1"
+if [ "$WEBAPP" = 1 ]; then
+  [[ "$APP_PORT" =~ ^[0-9]+$ ]] || die "APP_PORT must be a number"
+  [[ "$APP_WORKERS" =~ ^[1-8]$ ]] || die "APP_WORKERS must be 1 to 8"
+  [[ "$APP_UPLOAD_MB" =~ ^[0-9]+$ ]] || die "APP_UPLOAD_MB must be a number"
+  # the port must be free, unless it is our own service from an earlier run
+  if ss -ltn "( sport = :$APP_PORT )" | grep -q LISTEN && ! systemctl is-active -q mh3-webapp; then
+    die "port $APP_PORT is already in use, set APP_PORT"
+  fi
+fi
 grep -q 'VERSION_ID="24.04"' /etc/os-release || say "Warning: tested on Ubuntu 24.04 only"
 
 say "Packages"
@@ -46,6 +72,9 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq nginx apache2-utils python3-venv python3-dev build-essential git \
   certbot python3-certbot-nginx ufw libgl1 libglib2.0-0 >/dev/null
+if [ "$WEBAPP" = 1 ]; then
+  apt-get install -y -qq nodejs npm >/dev/null   # builds client/dist (Ubuntu 24.04 ships Node 18, enough for Vite 6)
+fi
 
 say "User mh3 and swap"
 id mh3 >/dev/null 2>&1 || useradd -m -s /bin/bash mh3
@@ -125,8 +154,43 @@ Restart=on-failure
 [Install]
 WantedBy=multi-user.target
 EOF
+if [ "$WEBAPP" = 1 ]; then
+  say "Web app (port $APP_PORT, $APP_WORKERS workers, memory limit $APP_MEM)"
+  if [ -n "$APP_REPO" ]; then
+    as_mh3 "{ test -d $APP_DIR/.git || git clone -q $APP_REPO $APP_DIR; } && git -C $APP_DIR pull -q --ff-only"
+  fi
+  test -f "$APP_DIR/server/app/main.py" || die "no app code in $APP_DIR. Copy it first with infra/sem-server/deploy-app.sh, or set APP_REPO"
+  as_mh3 "{ test -x $APP_VENV/bin/python || python3 -m venv $APP_VENV; } \
+    && $APP_VENV/bin/pip install -q -U pip \
+    && $APP_VENV/bin/pip install -q -r $APP_DIR/server/requirements.txt scipy opencv-python-headless \
+    && mkdir -p $APP_DATA"
+  if [ -f "$APP_DIR/client/package.json" ]; then
+    as_mh3 "cd $APP_DIR/client && npm ci --no-audit --no-fund --silent && npm run build --silent"
+  fi
+  cat > /etc/systemd/system/mh3-webapp.service <<EOF
+[Unit]
+Description=Team web app (FastAPI server, serves client/dist)
+After=network.target
+
+[Service]
+User=mh3
+WorkingDirectory=$APP_DIR/server
+Environment=SERVER_DATA_DIR=$APP_DATA
+Environment=JOB_WORKERS=$APP_WORKERS
+Environment=MAX_UPLOAD_MB=$APP_UPLOAD_MB
+Environment=PYTHONUNBUFFERED=1
+ExecStart=$APP_VENV/bin/uvicorn app.main:app --host 127.0.0.1 --port $APP_PORT --proxy-headers
+Restart=on-failure
+RestartSec=5
+MemoryMax=$APP_MEM
+
+[Install]
+WantedBy=multi-user.target
+EOF
+fi
 systemctl daemon-reload
 units="mh3-jupyter"
+[ "$WEBAPP" = 1 ] && units="$units mh3-webapp"
 for i in $(seq 1 "$TWINS"); do units="$units sem-twin@$i sem-mcp@$i"; done
 # shellcheck disable=SC2086
 systemctl enable --now $units >/dev/null 2>&1
@@ -148,6 +212,9 @@ chown root:www-data /etc/nginx/htpasswd-mh3 && chmod 640 /etc/nginx/htpasswd-mh3
 say "TLS certificate for $DOMAIN (Let's Encrypt)"
 names="$DOMAIN jupyter.$DOMAIN"
 for i in $(seq 1 "$TWINS"); do names="$names twin$i.$DOMAIN mcp$i.$DOMAIN"; done
+[ "$WEBAPP" = 1 ] && names="$names app.$DOMAIN"
+BODY_MB=200
+[ "$WEBAPP" = 1 ] && BODY_MB=$((APP_UPLOAD_MB + 10))   # nginx must accept at least what the app accepts
 rm -f /etc/nginx/sites-enabled/default /etc/nginx/conf.d/mh3-mcp.conf
 cat > /etc/nginx/conf.d/mh3.conf <<EOF
 server {
@@ -172,6 +239,7 @@ say "nginx"
   echo "    default 127.0.0.1:8888;"
   echo "    jupyter.$DOMAIN 127.0.0.1:8888;"
   for i in $(seq 1 "$TWINS"); do echo "    twin$i.$DOMAIN 127.0.0.1:$((8210 + 100 * i));"; done
+  [ "$WEBAPP" = 1 ] && echo "    app.$DOMAIN 127.0.0.1:$APP_PORT;"
   echo "    # MCP"
   for i in $(seq 1 "$TWINS"); do echo "    mcp$i.$DOMAIN 127.0.0.1:$((8000 + i));"; done
   echo "}"
@@ -194,7 +262,7 @@ server {
 
     auth_basic           "Microscopy Hackathon 3";
     auth_basic_user_file /etc/nginx/htpasswd-mh3;
-    client_max_body_size 200m;
+    client_max_body_size ${BODY_MB}m;
 
     location / {
         proxy_pass http://\$mh3_upstream;
@@ -219,6 +287,10 @@ failed=0
 for u in $units nginx; do
   if systemctl is-active -q "$u"; then echo "  ok      $u"; else echo "  FAILED  $u (journalctl -u $u)"; failed=1; fi
 done
+if [ "$WEBAPP" = 1 ]; then
+  if curl -fsS "http://127.0.0.1:$APP_PORT/api/health" >/dev/null; then echo "  ok      web app answers /api/health"
+  else echo "  FAILED  web app does not answer /api/health (journalctl -u mh3-webapp)"; failed=1; fi
+fi
 
 cat <<EOF
 
@@ -228,4 +300,5 @@ EOF
 for i in $(seq 1 "$TWINS"); do
   echo "  twin $i       https://twin$i.$DOMAIN    MCP https://mcp$i.$DOMAIN/mcp    script: open_session(task, seed, port=$((8200 + 100 * i)))"
 done
+if [ "$WEBAPP" = 1 ]; then echo "  web app      https://app.$DOMAIN"; fi
 exit "$failed"

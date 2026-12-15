@@ -56,6 +56,38 @@ ssh root@<server-ip> cat /root/mh3-credentials.txt
 Send the addresses and the password to the team in chat. Never put them in this repo, a PR or an issue.
 How the team uses the server: see `docs/TEAM_SERVER.md`.
 
+## Web app (optional)
+
+The team web app (`server/` and `client/`) can run on the same VM, at `https://app.<domain>`, behind the same
+login as everything else.
+
+Resources (8 GB VM): two twins use up to 3 GB each at peak, so the app service is limited to 2 GB and 2 parallel jobs.
+Change them with `APP_MEM` and `APP_WORKERS`. The app listens on `127.0.0.1:8600` (`APP_PORT`). The script stops if
+that port is taken.
+
+First time, from your computer (the repository is private, so the code is copied over ssh, not cloned):
+
+```sh
+infra/sem-server/deploy-app.sh root@<server-ip>      # copies the code; says the service does not exist yet
+scp infra/sem-server/setup.sh root@<server-ip>:
+ssh root@<server-ip> 'TWINS=2 WEBAPP=1 bash setup.sh'
+```
+
+`WEBAPP=1` installs Node, makes a separate Python environment for the app (`/opt/mh3/app-venv`, so the twins'
+packages are untouched), builds the client, adds the service `mh3-webapp`, adds `app.<domain>` to nginx and the
+certificate, and raises nginx's upload limit to the app's limit (`APP_UPLOAD_MB`, default 500, plus 10).
+
+After a change to the app, run `infra/sem-server/deploy-app.sh root@<server-ip>` again. It copies the last commit,
+reinstalls dependencies, rebuilds the client and restarts the service. Job results are kept in `/opt/mh3/app-data`.
+
+```sh
+systemctl status mh3-webapp
+journalctl -u mh3-webapp -f
+```
+
+Status: written on 15 Dec 2026 and **not yet run on a server**. The nginx config it generates was checked offline, and
+with `WEBAPP=0` it is identical to before.
+
 ## Day-to-day admin (as root)
 
 ```sh
