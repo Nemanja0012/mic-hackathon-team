@@ -10,27 +10,48 @@ import numpy as np
 
 from acquisition import stacks
 
+# Fusion settings found on practice seed 3 (docs/EXPERIMENTS.md): (focus window px, median px, confidence smoothing).
+# Tin balls (fine detail, small relief) like a small window and confidence-weighted smoothing. Silk paper (relief
+# far above the depth of field) needs large windows: the focus signal is weak and noisy there.
+FUSE = {"S2-a": (25, 15, (10, 3)), "S2-b": (25, 15, (10, 3)), "S2-c": (61, 61, None), "S2-d": (61, 61, None)}
+
+
+def baseline_reconstruct(frames, meta, window=None, median=None, conf=None):
+    """Sharpest frame per pixel, with a median filter on the frame index and optional confidence-weighted smoothing.
+    Same contract as reconstruction/s2.py. Used until that module exists."""
+    import cv2
+    from scipy.ndimage import gaussian_filter
+    w0, m0, c0 = FUSE.get(meta.get("task"), (25, 15, (10, 3)))
+    window, median = window or w0, median or m0
+    conf = c0 if conf is None else (conf or None)
+    wds = np.array([e["wd_mm"] for e in meta["frames"]]) * 1e-3                    # m
+    sh = np.array([stacks.sharpness(f, window) for f in frames], dtype=np.float32)
+    k = np.argmax(sh, 0).astype(np.uint8)
+    ratio = sh.max(0) / (np.median(sh, 0) + 1e-9)
+    if median > 1:
+        k = cv2.medianBlur(k, median)
+    wd = wds[k].astype(np.float64)
+    if conf:
+        sigma, power = conf
+        wg = np.clip(ratio - 1.0, 0, None) ** power
+        wd = gaussian_filter(wd * wg, sigma) / (gaussian_filter(wg, sigma) + 1e-12)
+    near = np.abs(wd[..., None] - wds).argmin(-1)                                  # the frame each pixel is taken from
+    stack = np.array(frames)
+    image = np.take_along_axis(stack, near[None], 0)[0]
+    wd_ref = float(np.median(wds))
+    return {"image": image.astype(np.uint8), "focus_wd_mm": (wds[near] * 1e3).astype(np.float32),
+            "height_um": ((wd_ref - wd) * 1e6).astype(np.float32)}
+
 
 def _reconstruct(frames, meta):
-    """Use reconstruction/s2.py when it exists. Otherwise a plain sharpest-frame fusion, only so this
-    script can be tested end to end. Replace by the reconstruction owner's function as soon as it lands."""
     try:
         from reconstruction.s2 import reconstruct
         return reconstruct(frames, meta)
     except ImportError:
-        from scipy.ndimage import laplace, median_filter, uniform_filter
-        stack = np.array([f.astype(float) for f in frames])
-        sharp = np.array([uniform_filter(laplace(uniform_filter(f, 2)) ** 2, 25) / (uniform_filter(f, 25) + 1)
-                          for f in stack])
-        k = median_filter(np.argmax(sharp, axis=0), 15)
-        wds = np.array([e["wd_mm"] for e in meta["frames"]])
-        wd_px = wds[k]
-        return {"image": np.take_along_axis(stack, k[None], 0)[0].astype(np.uint8),
-                "focus_wd_mm": wd_px.astype(np.float32),
-                "height_um": ((np.median(wds) - wd_px) * 1e3).astype(np.float32)}
+        return baseline_reconstruct(frames, meta)
 
 
-def run(s, step_factor=1.0, save_to=None):
+def run(s, step_factor=1.0, adaptive=True, save_to=None):
     """Acquire, reconstruct, and leave the scored field as the last grabbed frame.
 
     Returns (result, meta). result has image, focus_wd_mm and height_um (see INTERFACES.md).
@@ -38,8 +59,10 @@ def run(s, step_factor=1.0, save_to=None):
     """
     sem, _ = stacks._mlm3()
     wd0 = stacks.setup_s2(s)
-    wds = stacks.plan_wds_mm(s.task, wd0, step_factor)
-    frames, meta = stacks.focus_stack(s, wds)
+    if adaptive:
+        frames, meta = stacks.adaptive_focus_stack(s, step_factor=step_factor)
+    else:
+        frames, meta = stacks.focus_stack(s, stacks.plan_wds_mm(s.task, wd0, step_factor))
     if save_to:
         stacks.save_set(frames, meta, save_to)
     result = _reconstruct(frames, meta)

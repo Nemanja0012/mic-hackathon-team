@@ -5,9 +5,14 @@ One row per run. Everyone adds rows. This is the raw material for the paper, so 
 | Date and time (UTC) | Who | Task | Method and settings | Seeds | Score | Instrument time (s) | Notes |
 |---|---|---|---|---|---|---|---|
 | 2026-12-15 | Bojana | S2-a | Baseline: focus stack, step = 1.0 x DOF, 5 frames, sharpest frame per pixel (fallback fusion in run_s2.py). Harness | 3 | 0.0501 | 33 | In focus 0.948, height RMS 1693 nm. Command: `python -m acquisition.run_s2 S2-a 3 harness` |
-| 2026-12-15 | Bojana | S2-b | Same, 8 frames. Harness | 3 | 0.0024 | 50 | In focus 0.096, height RMS 3640 nm. Step of 2 um is too coarse for this field |
+| 2026-12-15 | Bojana | S2-b | Same, 8 frames. Harness | 3 | 0.0024 | 50 | In focus 0.096, height RMS 3640 nm. Cause found later: the stack range missed the hidden WD read-back offset (about 4 um), not the step size |
 | 2026-12-15 | Bojana | S2-c | Same, 4 frames. Harness | 3 | 0.0028 | 28 | In focus 0.733, height RMS 24577 nm. Height error dominates |
 | 2026-12-15 | Bojana | S2-d | Same, 13 frames. Harness | 3 | 0.0016 | 77 | In focus 0.420, height RMS 22550 nm. Height error dominates |
+| 2026-12-15 | Bojana | S2-a | Adaptive stack (coarse 1.5 x DOF over a wide prior range, then filled to 1.0 x DOF over the range where the images peak), window 25, median 15, confidence-weighted smoothing. Harness | 3 | 0.0791 | 44 | 7 frames, in focus 0.965, height RMS 1036 nm. `python -m acquisition.run_s2 S2-a 3 harness`. Seed 3 was used for tuning |
+| 2026-12-15 | Bojana | S2-b | Same | 3 | 0.0690 | 77 | 13 frames, in focus 0.936, height RMS 1103 nm. The prior range is wide (+-14 um), so the coarse pass is costly here |
+| 2026-12-15 | Bojana | S2-c | Adaptive, window 61, median 61, no confidence smoothing | 3 | 0.0046 | 28 | 4 frames, in focus 0.787, height RMS 16192 nm |
+| 2026-12-15 | Bojana | S2-d | Same as S2-c | 3 | 0.0040 | 88 | 15 frames, in focus 0.685, height RMS 14859 nm |
+| 2026-12-15 | Bojana | S2-b/c/d | Offline study on dense stacks (step 0.33 x DOF, 14 / 11 / 31 frames), subsampled to 1.0 x DOF | 3 | see notes | n/a | Height RMS stays 14 to 16 um on paper even with 31 frames, so it is not a step-size problem. Larger windows and median filters help (S2-c: 23.8 to 15.5 um). Smoothing the focus measure harder (Gaussian, DoG) is worse. Mean of S2-a to S2-d: 0.0142 before, 0.0391 after |
 
 Rules:
 
