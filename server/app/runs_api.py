@@ -174,7 +174,7 @@ def run_wd_preview(run_id: str):
     png = maps.wd_preview_png(d / "result", maps.frame_wds_of_run(d))
     if png is None:
         raise _err(404, "this run has no working-distance map")
-    return FileResponse(png)
+    return FileResponse(png, headers={"Cache-Control": "no-cache"})
 
 
 @router.get("/api/runs/{run_id}/pixel")

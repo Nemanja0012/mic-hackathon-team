@@ -69,8 +69,8 @@ export function showResults(app, jobId) {
     if (job.kind === "s2") {
       box.innerHTML = mapPanels({
         imageUrl: fileUrl(jobId, "all_in_focus.png"),
-        heightUrl: fileUrl(jobId, "height_preview.png"),
-        wdUrl: `/api/jobs/${jobId}/wd_preview.png`,
+        heightUrl: fileUrl(jobId, "height_preview.png") + "?colours=2",   // bump when the server's colours change
+        wdUrl: `/api/jobs/${jobId}/wd_preview.png?colours=2`,
         ranges: job.color_ranges,
       });
       attachPixelReadout(box, (x, y) => `/api/jobs/${jobId}/pixel?x=${x}&y=${y}`);

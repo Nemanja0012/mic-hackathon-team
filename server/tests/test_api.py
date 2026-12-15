@@ -210,3 +210,13 @@ def test_example_uses_real_stack(client, tmp_path, monkeypatch):
     s = jobs.read(job_id)
     assert s["status"] == "done" and s["mock"] is False, s
     assert (tmp_path / "meta.json").is_file() and (tmp_path / "frames").is_dir()
+
+
+def test_previews_revalidate(client):
+    """Previews are drawn by the server and change when the colours change: never cached as immutable."""
+    r = client.post("/api/jobs", data={"kind": "s2"}, files={"file": ("a.zip", frame_set_zip(n=4))})
+    job_id = wait_done(client, r.json()["job_id"])["job_id"]
+    for url in (f"/api/jobs/{job_id}/wd_preview.png?colours=2", f"/api/jobs/{job_id}/files/height_preview.png?colours=2"):
+        r = client.get(url)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", url
+    assert "immutable" in client.get(f"/api/jobs/{job_id}/files/all_in_focus.png").headers["cache-control"]
