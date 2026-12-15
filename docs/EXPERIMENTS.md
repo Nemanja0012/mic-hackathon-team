@@ -1,4 +1,4 @@
-# Experiment log
+﻿# Experiment log
 
 One row per run. Everyone adds rows. This is the raw material for the paper, so be honest and exact.
 
@@ -13,6 +13,12 @@ One row per run. Everyone adds rows. This is the raw material for the paper, so 
 | 2026-12-15 | Bojana | S2-c | Adaptive, window 61, median 61, no confidence smoothing | 3 | 0.0046 | 28 | 4 frames, in focus 0.787, height RMS 16192 nm |
 | 2026-12-15 | Bojana | S2-d | Same as S2-c | 3 | 0.0040 | 88 | 15 frames, in focus 0.685, height RMS 14859 nm |
 | 2026-12-15 | Bojana | S2-b/c/d | Offline study on dense stacks (step 0.33 x DOF, 14 / 11 / 31 frames), subsampled to 1.0 x DOF | 3 | see notes | n/a | Height RMS stays 14 to 16 um on paper even with 31 frames, so it is not a step-size problem. Larger windows and median filters help (S2-c: 23.8 to 15.5 um). Smoothing the focus measure harder (Gaussian, DoG) is worse. Mean of S2-a to S2-d: 0.0142 before, 0.0391 after |
+
+| 2026-12-15 | Bojana | S2-a | Detector study: SE2 alone / both (InLens stack, then SE2 at the same WDs, focus from summed sharpness). Harness | 3 | SE2 0.1103, both 0.1018 | 50 / 84 | SE2: in focus 0.971, RMS 713 nm. Both: 0.981, 745 nm (InLens alone 0.0791). `python -m acquisition.run_s2 S2-a 3 harness SE2` (or InLens, both). SE2 wins here, the second stack costs more than it gains |
+| 2026-12-15 | Bojana | S2-b | Same detector study | 3 | SE2 0.0581, both 0.0809 | 77 / 150 | Both: in focus 0.955, RMS 845 nm. SE2 alone: 0.932, 1320 nm. InLens alone 0.0690. Fused map beats both single maps (1103 / 1320 nm) |
+| 2026-12-15 | Bojana | S2-c | Same detector study | 3 | SE2 0.0049, both 0.0047 | 28 / 51 | All three within noise (RMS 15.6 to 16.2 um). Not worth a second stack |
+| 2026-12-15 | Bojana | S2-d | Same detector study | 3 | SE2 0.0033, both 0.0048 | 94 / 171 | Both: in focus 0.791, RMS 12701 nm. InLens alone 0.0040. Fusion helps most here |
+| 2026-12-15 | Bojana | S2-a to S2-d | Detector summary | 3 | see notes | n/a | Best choice by score: S2-a SE2, S2-b both, S2-c SE2 (tie), S2-d both. SE2 alone is +40% on S2-a and -16% on S2-b/-17% on S2-d vs InLens, so no detector wins everywhere. Single seed, tuned on seed 3: not FINAL |
 
 Rules:
 

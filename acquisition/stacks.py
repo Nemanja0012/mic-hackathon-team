@@ -52,7 +52,7 @@ def sharpness(frame, window=25):
     return uniform_filter(laplace(uniform_filter(f, 2)) ** 2, window) / (uniform_filter(f, 25) + 1)
 
 
-def adaptive_focus_stack(s, task=None, step_factor=1.0, coarse_factor=1.5, min_ratio=1.5):
+def adaptive_focus_stack(s, task=None, step_factor=1.0, coarse_factor=1.5, min_ratio=1.5, detector="InLens"):
     """Focus stack whose range is found from the images, in two passes.
 
     1. Coarse pass: frames every coarse_factor x DOF over the prior range (HEIGHTS_UM), highest point first.
@@ -96,10 +96,35 @@ def adaptive_focus_stack(s, task=None, step_factor=1.0, coarse_factor=1.5, min_r
 
     order = sorted(taken)
     frames = [taken[w] for w in order]
-    return frames, _meta(s, task, frames, order, t0)
+    return frames, _meta(s, task, frames, order, t0, detector)
 
 
-def _meta(s, task, frames, wd_list_mm, t0):
+DETECTORS = ("InLens", "SE2")        # the two detectors a focus stack can use ("both" = one stack of each)
+
+
+def set_detector(s, detector):
+    """Switch the detector (InLens = secondary electrons with material and edge contrast, SE2 = Everhart-Thornley,
+    more topography). Costs about 0.5 s of instrument time."""
+    if detector not in DETECTORS:
+        raise ValueError("detector must be one of %s" % (DETECTORS,))
+    s.twin.Set("DP_DETECTOR_TYPE", detector)
+
+
+def refocus_stack(s, meta, detector):
+    """Re-acquire a stack at the working distances of an earlier one (meta) with another detector. Skips the coarse
+    range search, so it costs one frame per WD and the detector switch."""
+    sem, _ = _mlm3()
+    set_detector(s, detector)
+    t0 = s.clock_s
+    frames = []
+    for e in meta["frames"]:
+        s.twin.Set("AP_WD", e["wd_mm"] * 1e-3)
+        frames.append(np.asarray(sem.grab(s.twin), dtype=np.uint8))
+    new = _meta(s, meta["task"], frames, [e["wd_mm"] for e in meta["frames"]], t0, detector)
+    return frames, new
+
+
+def _meta(s, task, frames, wd_list_mm, t0, detector="InLens"):
     sem, S2_TASKS = _mlm3()
     T = S2_TASKS[task]
     h, w = frames[0].shape
@@ -107,13 +132,13 @@ def _meta(s, task, frames, wd_list_mm, t0):
                 "stage_mm": [float(v) for v in _stage_mm(s)]} for i, wd in enumerate(wd_list_mm)]
     return {
         "kind": "focus_stack", "task": task, "seed": int(s.seed), "kv": float(T["eht_kv"]),
-        "mag": float(T["mag"]), "pixel_nm": 1003.4e6 / T["mag"] / w, "detector": "InLens",
+        "mag": float(T["mag"]), "pixel_nm": 1003.4e6 / T["mag"] / w, "detector": detector,
         "aperture_um": 20, "image_size": [int(w), int(h)],
         "instrument_time_s": float(s.clock_s - t0), "frames": entries,
     }
 
 
-def setup_s2(s):
+def setup_s2(s, detector="InLens"):
     """Put the session at the task's imaging settings. Returns WD0 in m (near the stub surface)."""
     sem, S2_TASKS = _mlm3()
     T = S2_TASKS[s.task]
@@ -121,11 +146,11 @@ def setup_s2(s):
     s.twin.Set("DP_IMAGE_STORE", store)
     s.twin.Set("AP_MAG", T["mag"])
     s.twin.Execute("CMD_SCANRATE5")
-    s.twin.Set("DP_DETECTOR_TYPE", "InLens")
+    set_detector(s, detector)
     return float(s.twin.Get("AP_WD", 0)[1])
 
 
-def focus_stack(s, wd_list_mm):
+def focus_stack(s, wd_list_mm, detector="InLens"):
     """Grab one frame at each working distance. Returns (frames, meta) as in INTERFACES.md."""
     sem, S2_TASKS = _mlm3()
     t0 = s.clock_s
@@ -133,7 +158,7 @@ def focus_stack(s, wd_list_mm):
     for wd_mm in wd_list_mm:
         s.twin.Set("AP_WD", wd_mm * 1e-3)
         frames.append(np.asarray(sem.grab(s.twin), dtype=np.uint8))
-    return frames, _meta(s, s.task, frames, list(wd_list_mm), t0)
+    return frames, _meta(s, s.task, frames, list(wd_list_mm), t0, detector)
 
 
 def tilt_series(s, views):
