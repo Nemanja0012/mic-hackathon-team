@@ -1,0 +1,74 @@
+// The three per-pixel outputs of S2: merged (all in focus) image, height map, working distance (WD) map.
+// Both maps get a colour legend with real values, and hovering any map shows the values at that pixel.
+import { icons } from "./icons.js";
+
+// Colour stops as the server draws them: viridis (height), magma (working distance), RdBu_r (height error).
+const VIRIDIS = ["#440154", "#472d7b", "#3b528b", "#2c728e", "#21918c", "#28ae80", "#5ec962", "#addc30", "#fde725"];
+const MAGMA = ["#000004", "#180f3e", "#451077", "#721f81", "#b73779", "#f1605d", "#fd9567", "#fec98d", "#fcfdbf"];
+const RDBU_R = ["#053061", "#2166ac", "#4393c3", "#92c5de", "#f7f7f7", "#f4a582", "#d6604d", "#b2182b", "#67001f"];
+
+const UM = " µm";
+const ticks = (lo, hi, n = 5) => Array.from({ length: n }, (_, i) => lo + ((hi - lo) * i) / (n - 1));
+
+function legend(stops, labels, caption) {
+  return `<div class="legend">
+    <div class="legend-bar" style="background: linear-gradient(to right, ${stops.join(", ")})"></div>
+    <div class="legend-labels">${labels.map((l) => `<span>${l}</span>`).join("")}</div>
+    <p class="hint">${caption}</p></div>`;
+}
+
+export function heightLegend(ranges) {
+  const r = ranges && ranges.height_um;
+  if (!r) return legend(VIRIDIS, ["low", "", "", "", "high"], "Colour is height: dark purple is the lowest, yellow the highest.");
+  return legend(VIRIDIS, ticks(0, r[1] - r[0]).map((v) => v.toFixed(2) + UM),
+    "Height above the lowest part of the field (1st to 99th percentile, so a few extreme pixels are clipped). Dark purple is low, yellow is high.");
+}
+
+export function wdLegend(ranges) {
+  const r = ranges && ranges.wd_mm;
+  if (!r) return legend(MAGMA, ["near", "", "", "", "far"], "Colour is the working distance of the frame each pixel is in focus in.");
+  return legend(MAGMA, ticks(r[0], r[1]).map((v) => v.toFixed(4) + " mm"),
+    "Working distance at which each pixel is in focus, as the instrument reports it (1st to 99th percentile). Dark is a short distance, which is a high point. Bright is a long distance, which is a low point.");
+}
+
+export function errorLegend(lim) {
+  if (lim == null) return legend(RDBU_R, ["too low", "", "right", "", "too high"], "Blue: the height map is lower than the truth. Red: higher. White: correct.");
+  return legend(RDBU_R, ticks(-lim, lim).map((v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(2) + (v === 0 ? "" : UM)),
+    "Estimated height minus true height, an overall offset removed. Blue: our map is too low. Red: too high. White: correct. The ends are the 99th percentile of the error.");
+}
+
+/** Panels for the image, the height map and the WD map. Pass extra boxes (error map, score) as `extra` html. */
+export function mapPanels({ imageUrl, heightUrl, wdUrl, ranges, extra = "" }) {
+  return `
+    <p class="pixel-readout" id="pixel-readout">Move the mouse over any map to read the values at that pixel.</p>
+    <div class="panels">
+      <div class="box"><h2>${icons.image} Merged image</h2><img class="pixmap" src="${imageUrl}" alt="all-in-focus image"></div>
+      <div class="box"><h2>${icons.height} Height map</h2><img class="pixmap" src="${heightUrl}" alt="height map">${heightLegend(ranges)}</div>
+      <div class="box"><h2>${icons.height} Working distance map</h2><img class="pixmap" src="${wdUrl}" alt="working distance map">${wdLegend(ranges)}</div>
+      ${extra}
+    </div>`;
+}
+
+/** Show the height and working distance under the mouse. pixelUrl(x, y) gives the JSON endpoint of the run or job. */
+export function attachPixelReadout(root, pixelUrl) {
+  const out = root.querySelector("#pixel-readout");
+  if (!out) return;
+  let busy = false, last = 0;
+  root.querySelectorAll("img.pixmap").forEach((img) => {
+    img.addEventListener("mousemove", (ev) => {
+      const now = performance.now();
+      if (busy || now - last < 60 || !img.naturalWidth) return;
+      const b = img.getBoundingClientRect();
+      const x = Math.floor(((ev.clientX - b.left) / b.width) * img.naturalWidth);
+      const y = Math.floor(((ev.clientY - b.top) / b.height) * img.naturalHeight);
+      busy = true; last = now;
+      fetch(pixelUrl(x, y)).then((r) => (r.ok ? r.json() : null)).then((v) => {
+        busy = false;
+        if (!v) return;
+        const h = v.height_um == null ? "no value" : v.height_um.toFixed(3) + UM;
+        const w = v.focus_wd_mm == null ? "no value" : v.focus_wd_mm.toFixed(5) + " mm";
+        out.textContent = `pixel x ${v.x}, y ${v.y}:  height ${h}   |   working distance ${w}`;
+      }).catch(() => { busy = false; });
+    });
+  });
+}

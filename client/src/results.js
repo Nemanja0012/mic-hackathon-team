@@ -3,6 +3,7 @@
 import { getJob, fileUrl } from "./api.js";
 import { showViewer } from "./viewer.js";
 import { icons } from "./icons.js";
+import { mapPanels, attachPixelReadout } from "./maps.js";
 
 const POLL_MS = 700;
 
@@ -64,11 +65,13 @@ export function showResults(app, jobId) {
   function render(job) {
     const box = $("result");
     if (job.kind === "s2") {
-      box.innerHTML = `
-        <div class="panels">
-          <div class="box"><h2>${icons.image} All in focus</h2><img src="${fileUrl(jobId, "all_in_focus.png")}" alt="all-in-focus image"></div>
-          <div class="box"><h2>${icons.height} Height map</h2><img src="${fileUrl(jobId, "height_preview.png")}" alt="height map"></div>
-        </div>`;
+      box.innerHTML = mapPanels({
+        imageUrl: fileUrl(jobId, "all_in_focus.png"),
+        heightUrl: fileUrl(jobId, "height_preview.png"),
+        wdUrl: `/api/jobs/${jobId}/wd_preview.png`,
+        ranges: job.color_ranges,
+      });
+      attachPixelReadout(box, (x, y) => `/api/jobs/${jobId}/pixel?x=${x}&y=${y}`);
       return null;
     }
     return showViewer(box, (name) => fileUrl(jobId, name), job.files || []);

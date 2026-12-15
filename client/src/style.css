@@ -109,6 +109,9 @@ a.step { text-decoration: none; cursor: pointer; }
 .legend-labels { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--muted); margin-top: 0.25rem; }
 .legend .hint { margin: 0.35rem 0 0; font-size: 0.82rem; }
 
+.pixel-readout { font-family: ui-monospace, monospace; font-size: 0.9rem; border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem 0.75rem; margin: 0 0 1rem; min-height: 1.4em; }
+img.pixmap { cursor: crosshair; }
+
 /* Compact two-column tables (parameters, run info, score): as wide as their content, tight rows */
 .runs-table.compact { width: auto; min-width: min(100%, 17rem); font-size: 0.84rem; }
 .runs-table.compact th, .runs-table.compact td { padding: 0.18rem 0.9rem 0.18rem 0.4rem; }

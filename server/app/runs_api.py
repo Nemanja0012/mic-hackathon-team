@@ -11,14 +11,13 @@ import sys
 import threading
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
-from functools import lru_cache
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import config
+from . import config, maps
 
 router = APIRouter()
 MAX_ACTIVE_RUNS = int(os.environ.get("BENCH_MAX_ACTIVE_RUNS", "5"))
@@ -148,29 +147,38 @@ def _dir(run_id):
 @router.get("/api/runs/{run_id}")
 def get_run(run_id: str):
     d, info = _dir(run_id)
-    if info.get("status") == "done" and str(info.get("task", "")).startswith("S2") and "color_ranges" not in info:
-        rng = _height_range(d / "result" / "height_um.npy")       # runs made before the range was stored
-        if rng:
-            info = {**info, "color_ranges": {"height_um": rng}}
+    if info.get("status") == "done" and str(info.get("task", "")).startswith("S2"):
+        res = d / "result"
+        have = info.get("color_ranges") or {}
+        add = {}
+        if "height_um" not in have:                                   # runs made before the range was stored
+            add["height_um"] = maps.range_of(res / "height_um.npy", 4)
+        add["wd_mm"] = maps.range_of(res / "focus_wd_mm.npy", 6)
+        add = {k: v for k, v in add.items() if v}
+        if add:
+            info = {**info, "color_ranges": {**have, **add}}
     return info
 
 
-@lru_cache(maxsize=64)
-def _height_range_cached(path: str, mtime: float):
-    import numpy as np
-    h = np.load(path, mmap_mode="r")
-    h = np.asarray(h, float)
-    if not np.isfinite(h).any():
-        return None
-    lo, hi = np.nanpercentile(h, [1, 99])                          # the same percentiles the preview is coloured with
-    return [round(float(lo), 4), round(float(hi), 4)]
+@router.get("/api/runs/{run_id}/wd_preview.png")
+def run_wd_preview(run_id: str):
+    d, _ = _dir(run_id)
+    png = maps.wd_preview_png(d / "result")
+    if png is None:
+        raise _err(404, "this run has no working-distance map")
+    return FileResponse(png)
 
 
-def _height_range(path: Path):
+@router.get("/api/runs/{run_id}/pixel")
+def run_pixel(run_id: str, x: int, y: int):
+    d, _ = _dir(run_id)
     try:
-        return _height_range_cached(str(path), path.stat().st_mtime)
-    except (OSError, ValueError):
-        return None
+        v = maps.pixel(d / "result", x, y)
+    except OSError:
+        raise _err(404, "this run has no height map")
+    if v is None:
+        raise _err(400, "that pixel is outside the map")
+    return v
 
 
 @router.get("/api/runs/{run_id}/files/{path:path}")
