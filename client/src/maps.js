@@ -2,9 +2,9 @@
 // Both maps get a colour legend with real values, and hovering any map shows the values at that pixel.
 import { icons } from "./icons.js";
 
-// Colour stops as the server draws them: viridis (height), magma (working distance), RdBu_r (height error).
+// Colour stops as the server draws them: viridis (height, shaded by slope), RdBu_r (height error).
+// The working distance map uses one turbo colour per frame; the server sends those colours with the legend.
 const VIRIDIS = ["#440154", "#472d7b", "#3b528b", "#2c728e", "#21918c", "#28ae80", "#5ec962", "#addc30", "#fde725"];
-const MAGMA = ["#000004", "#180f3e", "#451077", "#721f81", "#b73779", "#f1605d", "#fd9567", "#fec98d", "#fcfdbf"];
 const RDBU_R = ["#053061", "#2166ac", "#4393c3", "#92c5de", "#f7f7f7", "#f4a582", "#d6604d", "#b2182b", "#67001f"];
 
 const UM = " µm";
@@ -21,7 +21,7 @@ export function heightLegend(ranges) {
   const r = ranges && ranges.height_um;
   if (!r) return legend(VIRIDIS, ["low", "", "", "", "high"], "Colour is height: dark purple is the lowest, yellow the highest.");
   return legend(VIRIDIS, ticks(0, r[1] - r[0]).map((v) => v.toFixed(2) + UM),
-    "Height above the lowest part of the field (1st to 99th percentile, so a few extreme pixels are clipped). Dark purple is low, yellow is high.");
+    "Height above the lowest part of the field (1st to 99th percentile, so a few extreme pixels are clipped). Dark purple is low, yellow is high. Slopes facing away from the upper left are shaded darker so the shape shows.");
 }
 
 export function wdLegend(ranges) {
@@ -33,7 +33,7 @@ export function wdLegend(ranges) {
     <span class="sw-text"><b>${i + 1}</b> ${l.mm.toFixed(4)} mm<br><small>${l.share == null ? "" : l.share === 0 ? "unused" : pct(l.share) + " of pixels"}</small></span></li>`).join("");
   const used = lv.filter((l) => l.share > 0).length;
   return `<div class="legend"><p class="hint"><b>${lv.length}</b> frames recorded, <b>${used}</b> used by at least one pixel.</p><ul class="swatches">${items}</ul>
-    <p class="hint">Each colour is one frame: the working distance it was recorded at, as the instrument reports it. Listed from the shortest distance (highest points) to the longest (lowest points). Neighbouring distances get very different colours on purpose.</p></div>`;
+    <p class="hint">Each colour is one frame: the working distance it was recorded at, as the instrument reports it. Listed from the shortest distance (highest points, red) to the longest (lowest points, blue). A frame no pixel picked has nothing in focus at its height: the stack reached above or below the surface there.</p></div>`;
 }
 
 export function errorLegend(lim) {
