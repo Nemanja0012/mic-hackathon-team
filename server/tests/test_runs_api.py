@@ -27,7 +27,7 @@ def make_run(root, task="S2-a", solver="s2_stack_baseline", seed=3, status="done
 
 def test_solvers(client, runs_env):
     names = {s["name"]: s for s in client.get("/api/solvers").json()["solvers"]}
-    assert names["s2_stack_baseline"]["params"] == {"step_factor": 1.0}
+    assert names["s2_stack_baseline"]["params"] == {"step_factor": 1.0, "adaptive": False}
     assert names["s3_topview_baseline"]["tasks"] == ["S3"]
 
 

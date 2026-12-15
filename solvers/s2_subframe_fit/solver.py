@@ -8,11 +8,11 @@ from reconstruction import s2
 class S2SubframeFit:
     name = "s2_subframe_fit"
     tasks = ("S2",)
-    params = {"step_factor": 0.5, **{k: v for k, v in s2.PARAMS.items() if isinstance(v, (int, float))}}
+    params = {"step_factor": 0.5, "adaptive": True, **{k: v for k, v in s2.PARAMS.items() if isinstance(v, (int, float))}}
 
     def solve(self, ep, params):
         rec = {k: params[k] for k in s2.PARAMS if k in params}
-        result, _meta = run_s2.run(ep.session, step_factor=float(params["step_factor"]), params=rec)
+        result, _meta = run_s2.run(ep.session, step_factor=float(params["step_factor"]), adaptive=bool(params["adaptive"]), params=rec)
         return result
 
 
