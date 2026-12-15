@@ -20,26 +20,28 @@ function fmt(v) {
 const VIRIDIS = ["#440154", "#472d7b", "#3b528b", "#2c728e", "#21918c", "#28ae80", "#5ec962", "#addc30", "#fde725"];
 const RDBU_R = ["#053061", "#2166ac", "#4393c3", "#92c5de", "#f7f7f7", "#f4a582", "#d6604d", "#b2182b", "#67001f"];
 
-function legend(stops, left, middle, right, caption) {
+function legend(stops, labels, caption) {
   return `<div class="legend">
     <div class="legend-bar" style="background: linear-gradient(to right, ${stops.join(", ")})"></div>
-    <div class="legend-labels"><span>${left}</span><span>${middle}</span><span>${right}</span></div>
+    <div class="legend-labels">${labels.map((l) => `<span>${l}</span>`).join("")}</div>
     <p class="hint">${caption}</p></div>`;
 }
 
+const UM = " \u00b5m";
+const ticks = (lo, hi, n = 5) => Array.from({ length: n }, (_, i) => lo + ((hi - lo) * i) / (n - 1));
+
 function heightLegend(run) {
   const r = run.color_ranges && run.color_ranges.height_um;
-  if (!r) return legend(VIRIDIS, "low", "", "high", "Colour is height: dark purple is the lowest, yellow the highest. This run has no stored range.");
-  const span = r[1] - r[0];
-  return legend(VIRIDIS, "0 \u00b5m", (span / 2).toFixed(2) + " \u00b5m", span.toFixed(2) + " \u00b5m",
-    "Height above the lowest part of the field (1st to 99th percentile). Dark purple is low, yellow is high. Black is not a number.");
+  if (!r) return legend(VIRIDIS, ["low", "", "", "", "high"], "Colour is height: dark purple is the lowest, yellow the highest. This run has no stored range.");
+  return legend(VIRIDIS, ticks(0, r[1] - r[0]).map((v) => v.toFixed(2) + UM),
+    "Height above the lowest part of the field (1st to 99th percentile, so a few extreme pixels are clipped). Dark purple is low, yellow is high.");
 }
 
 function errorLegend(run) {
   const lim = run.diagnostics && run.diagnostics.height_error_p99_um;
-  if (lim == null) return legend(RDBU_R, "too low", "right", "too high", "Blue: the height map is lower than the truth. Red: higher. White: correct.");
-  return legend(RDBU_R, "\u2212" + lim.toFixed(2) + " \u00b5m", "0", "+" + lim.toFixed(2) + " \u00b5m",
-    "Estimated height minus true height, an overall offset removed. Blue: our map is too low. Red: too high. White: correct. Scale is the 99th percentile of the error.");
+  if (lim == null) return legend(RDBU_R, ["too low", "", "right", "", "too high"], "Blue: the height map is lower than the truth. Red: higher. White: correct.");
+  return legend(RDBU_R, ticks(-lim, lim).map((v) => (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v).toFixed(2) + (v === 0 ? "" : UM)),
+    "Estimated height minus true height, an overall offset removed. Blue: our map is too low. Red: too high. White: correct. The ends are the 99th percentile of the error.");
 }
 
 function scoreCard(score) {
