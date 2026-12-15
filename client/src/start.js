@@ -1,3 +1,4 @@
+import { showRecent } from "./recent.js";
 // Start screen: S2/S3 tabs, a zip upload area, and the built-in examples.
 import { listExamples, runExample } from "./api.js";
 import { pending } from "./state.js";
@@ -26,9 +27,14 @@ export function showStart(app) {
         <div id="examples">loading...</div>
         <p id="example-error" class="error"></p>
       </div>
-    </div>`;
+    </div>
+    <section class="box recent-results">
+      <h2>${icons.stack} Recent results <a href="#/run">All bench runs ${icons.next}</a></h2>
+      <div id="recent-results" aria-live="polite">Loading results…</div>
+    </section>`;
 
   const $ = (id) => document.getElementById(id);
+  showRecent($("recent-results"));
   const drop = $("drop");
   const input = $("file");
 

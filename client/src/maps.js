@@ -45,7 +45,7 @@ export function errorLegend(lim) {
 /** Panels for the image, the height map and the WD map. Pass extra boxes (error map, score) as `extra` html. */
 export function mapPanels({ imageUrl, heightUrl, wdUrl, ranges, extra = "" }) {
   return `
-    <p class="pixel-readout" id="pixel-readout">Move the mouse over any map to read the values at that pixel.</p>
+    <p class="pixel-readout" id="pixel-readout">Hover over an image to zoom in and inspect a pixel.</p>
     <div class="panels">
       <div class="box"><h2>${icons.image} Merged image</h2><img class="pixmap" src="${imageUrl}" alt="all-in-focus image"></div>
       <div class="box"><h2>${icons.height} Height map</h2><img class="pixmap" src="${heightUrl}" alt="height map">${heightLegend(ranges)}</div>
@@ -58,22 +58,52 @@ export function mapPanels({ imageUrl, heightUrl, wdUrl, ranges, extra = "" }) {
 export function attachPixelReadout(root, pixelUrl) {
   const out = root.querySelector("#pixel-readout");
   if (!out) return;
-  let busy = false, last = 0;
+  const hint = out.textContent;
+  let pending, timer, request;
+  function updateReadout() {
+    timer = null;
+    const { x, y } = pending;
+    pending = null;
+    request?.abort();
+    request = new AbortController();
+    const { signal } = request;
+    fetch(pixelUrl(x, y), { signal }).then((r) => (r.ok ? r.json() : null)).then((v) => {
+      if (!v || signal.aborted) return;
+      const h = v.height_um == null ? "no value" : v.height_um.toFixed(3) + UM;
+      const w = v.focus_wd_mm == null ? "no value" : v.focus_wd_mm.toFixed(5) + " mm";
+      out.textContent = `pixel x ${v.x}, y ${v.y}:  height ${h}   |   working distance ${w}`;
+    }).catch(() => {});
+  }
+
   root.querySelectorAll("img.pixmap").forEach((img) => {
-    img.addEventListener("mousemove", (ev) => {
-      const now = performance.now();
-      if (busy || now - last < 60 || !img.naturalWidth) return;
-      const b = img.getBoundingClientRect();
-      const x = Math.floor(((ev.clientX - b.left) / b.width) * img.naturalWidth);
-      const y = Math.floor(((ev.clientY - b.top) / b.height) * img.naturalHeight);
-      busy = true; last = now;
-      fetch(pixelUrl(x, y)).then((r) => (r.ok ? r.json() : null)).then((v) => {
-        busy = false;
-        if (!v) return;
-        const h = v.height_um == null ? "no value" : v.height_um.toFixed(3) + UM;
-        const w = v.focus_wd_mm == null ? "no value" : v.focus_wd_mm.toFixed(5) + " mm";
-        out.textContent = `pixel x ${v.x}, y ${v.y}:  height ${h}   |   working distance ${w}`;
-      }).catch(() => { busy = false; });
+    const frame = document.createElement("div");
+    frame.className = "map-zoom";
+    img.replaceWith(frame);
+    frame.append(img);
+    function reset() {
+      img.style.transform = "";
+      clearTimeout(timer);
+      timer = pending = null;
+      request?.abort();
+      out.textContent = hint;
+    }
+    frame.addEventListener("mouseleave", reset);
+    frame.addEventListener("mousemove", (ev) => {
+      if (!img.naturalWidth) return;
+      // Measure the unscaled viewport and account for object-fit: contain.
+      const b = frame.getBoundingClientRect();
+      const scale = Math.min(b.width / img.naturalWidth, b.height / img.naturalHeight);
+      const px = ev.clientX - b.left, py = ev.clientY - b.top;
+      const x = Math.floor((px - b.width / 2) / scale + img.naturalWidth / 2);
+      const y = Math.floor((py - b.height / 2) / scale + img.naturalHeight / 2);
+      if (x < 0 || y < 0 || x >= img.naturalWidth || y >= img.naturalHeight) {
+        reset();
+        return;
+      }
+      img.style.transformOrigin = `${px}px ${py}px`;
+      img.style.transform = "scale(3)";
+      pending = { x, y };
+      if (!timer) timer = setTimeout(updateReadout, 60);
     });
   });
 }
