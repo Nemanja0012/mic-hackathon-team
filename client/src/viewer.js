@@ -4,13 +4,14 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 import { fileUrl } from "./api.js";
+import { icons } from "./icons.js";
 
 export function showViewer(box, jobId, files) {
   box.innerHTML = `
     <div class="box">
       <div class="row">
         <span class="grow" id="model-state">loading preview model...</span>
-        <button id="reset">Reset view</button>
+        <button id="reset" class="btn">${icons.reset} Reset view</button>
       </div>
       <div id="stage" class="stage"></div>
       <p id="model-error" class="error"></p>

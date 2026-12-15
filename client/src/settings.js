@@ -1,6 +1,7 @@
 // Settings screen: parameters (built from GET /api/params/{kind}), detector selector, Back, Run.
 import { getParams, createJob } from "./api.js";
 import { pending } from "./state.js";
+import { icons } from "./icons.js";
 
 const DETECTOR_LABELS = { il: "IL (InLens)", se: "SE (SE2)", both: "Both" };
 
@@ -8,24 +9,26 @@ export function showSettings(app) {
   if (!pending.file) { location.hash = "#/"; return; } // the file is lost on reload: go back and choose again
   const kind = pending.kind;
   app.innerHTML = `
-    <div class="box">
-      <h2>${kind.toUpperCase()} settings</h2>
-      <p class="hint">File: ${pending.file.name} (${(pending.file.size / 1048576).toFixed(1)} MB)</p>
+    <div>
+      <h2 class="page-title">${kind.toUpperCase()} settings</h2>
+      <p class="page-sub">${icons.file} ${pending.file.name} (${(pending.file.size / 1048576).toFixed(1)} MB)</p>
     </div>
-    <div class="box">
-      <h2>Parameters</h2>
-      <div id="params">loading...</div>
-      <button id="reset" disabled>Reset to defaults</button>
-    </div>
-    <div class="box">
-      <h2>Detector</h2>
-      <div id="detectors">loading...</div>
-      <p id="both-note" class="hint" hidden>Both is stored with the job, but the server does not use it yet.</p>
+    <div class="grid-settings">
+      <div class="box">
+        <h2>${icons.sliders} Parameters</h2>
+        <div id="params">loading...</div>
+        <button id="reset" class="btn" disabled>${icons.reset} Reset to defaults</button>
+      </div>
+      <div class="box">
+        <h2>${icons.detector} Detector</h2>
+        <div id="detectors">loading...</div>
+        <p id="both-note" class="hint" hidden>Both is stored with the job, but the server does not use it yet.</p>
+      </div>
     </div>
     <div class="box">
       <div class="row">
-        <button id="back">Back</button>
-        <button id="run" disabled>Run</button>
+        <button id="back" class="btn">${icons.back} Back</button>
+        <button id="run" class="btn primary" disabled>${icons.play} Run</button>
         <span id="run-state" class="grow"></span>
       </div>
       <p id="run-error" class="error"></p>
@@ -80,7 +83,7 @@ export function showSettings(app) {
       const row = document.createElement("div");
       row.className = "row";
       const range = s.type === "bool" ? "" : ` (${s.min} to ${s.max})`;
-      row.innerHTML = `<label class="grow"><span>${s.label}${range}</span> </label><span class="error" id="err-${name}"></span>`;
+      row.innerHTML = `<label class="field grow"><span class="name">${s.label}${range}</span> </label><span class="error" id="err-${name}"></span>`;
       const input = document.createElement("input");
       if (s.type === "bool") {
         input.type = "checkbox";
@@ -101,7 +104,7 @@ export function showSettings(app) {
     det.innerHTML = "";
     for (const d of schema.detectors) {
       const label = document.createElement("label");
-      label.style.marginRight = "1.2rem";
+      label.className = "choice";
       label.innerHTML = `<input type="radio" name="detector" value="${d}" ${d === "il" ? "checked" : ""}> ${DETECTOR_LABELS[d] || d}`;
       label.querySelector("input").onchange = update;
       det.appendChild(label);

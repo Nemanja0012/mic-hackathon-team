@@ -2,6 +2,7 @@
 // The only thing kept in memory is the file chosen on the start screen (a File cannot go in a URL).
 import "./style.css";
 import { health } from "./api.js";
+import { icons } from "./icons.js";
 import { showStart } from "./start.js";
 import { showResults } from "./results.js";
 import { showSettings } from "./settings.js";
@@ -14,6 +15,8 @@ function route() {
   if (dispose) { dispose(); dispose = null; }
   const hash = location.hash.replace(/^#/, "") || "/";
   const job = hash.match(/^\/job\/([A-Za-z0-9]+)$/);
+  const stepNow = hash === "/settings" ? 2 : job ? 3 : 1;
+  for (const n of [1, 2, 3]) document.getElementById("step-" + n).classList.toggle("active", n === stepNow);
   if (hash === "/settings") {
     showSettings(app);
   } else if (job) {
@@ -35,6 +38,7 @@ async function checkServer() {
   }
 }
 
+document.getElementById("brand").innerHTML = icons.cube + " SEM 3D surfaces";
 window.addEventListener("hashchange", route);
 checkServer();
 route();

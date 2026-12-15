@@ -1,24 +1,31 @@
 // Start screen: S2/S3 tabs, a zip upload area, and the built-in examples.
 import { listExamples, runExample } from "./api.js";
 import { pending } from "./state.js";
+import { icons } from "./icons.js";
 
 export function showStart(app) {
   app.innerHTML = `
+    <div>
+      <h2 class="page-title">Start a reconstruction</h2>
+      <p class="page-sub">Choose the task, then upload a frame set or run a built-in example.</p>
+    </div>
     <div class="tabs">
-      <button id="tab-s2">S2 focus stack</button>
-      <button id="tab-s3">S3 tilt series</button>
+      <button id="tab-s2">${icons.stack} S2 focus stack</button>
+      <button id="tab-s3">${icons.cube} S3 tilt series</button>
     </div>
-    <div class="box">
-      <h2>Upload a frame set</h2>
-      <div class="dropzone" id="drop">Drop a .zip here or click to choose one</div>
-      <input type="file" id="file" accept=".zip" hidden />
-      <p id="file-info" class="hint">No file chosen.</p>
-      <button id="next" disabled>Next: settings</button>
-    </div>
-    <div class="box">
-      <h2>Built-in examples</h2>
-      <div id="examples">loading...</div>
-      <p id="example-error" class="error"></p>
+    <div class="grid-2">
+      <div class="box">
+        <h2>${icons.upload} Upload a frame set</h2>
+        <div class="dropzone" id="drop">${icons.upload}Drop a .zip here or click to choose one</div>
+        <input type="file" id="file" accept=".zip" hidden />
+        <div class="file-chip empty" id="chip">${icons.file}<span id="file-info">No file chosen.</span></div>
+        <button id="next" class="btn primary" disabled>Next: settings ${icons.next}</button>
+      </div>
+      <div class="box">
+        <h2>${icons.flask} Built-in examples</h2>
+        <div id="examples">loading...</div>
+        <p id="example-error" class="error"></p>
+      </div>
     </div>`;
 
   const $ = (id) => document.getElementById(id);
@@ -31,6 +38,7 @@ export function showStart(app) {
     $("file-info").textContent = pending.file
       ? `${pending.file.name} (${(pending.file.size / 1048576).toFixed(1)} MB)`
       : "No file chosen.";
+    $("chip").classList.toggle("empty", !pending.file);
     $("next").disabled = !pending.file;
     renderExamples();
   }
@@ -66,8 +74,8 @@ export function showStart(app) {
     if (!mine.length) box.textContent = "No examples for this tab.";
     for (const ex of mine) {
       const row = document.createElement("div");
-      row.className = "row";
-      row.innerHTML = `<span class="grow">${ex.name}</span><button>Run example</button>`;
+      row.className = "example";
+      row.innerHTML = `${ex.kind === "s2" ? icons.stack : icons.cube}<span class="grow">${ex.name}</span><button class="btn primary">${icons.play} Run example</button>`;
       const btn = row.querySelector("button");
       btn.onclick = async () => {
         btn.disabled = true;
@@ -79,7 +87,7 @@ export function showStart(app) {
         } catch (e) {
           $("example-error").textContent = e.message;
           btn.disabled = false;
-          btn.textContent = "Run example";
+          btn.innerHTML = icons.play + " Run example";
         }
       };
       box.appendChild(row);

@@ -2,16 +2,17 @@
 // the same job. Returns a dispose function that stops polling and frees the 3D viewer.
 import { getJob, fileUrl } from "./api.js";
 import { showViewer } from "./viewer.js";
+import { icons } from "./icons.js";
 
 const POLL_MS = 700;
 
 export function showResults(app, jobId) {
   app.innerHTML = `
-    <div id="mock" class="mock" hidden>MOCK RESULT: synthetic data, not a real reconstruction</div>
+    <div id="mock" class="mock" hidden>${icons.alert} MOCK RESULT: synthetic data, not a real reconstruction</div>
     <div class="box">
       <div class="row">
-        <span class="grow">Job <code>${jobId}</code>: <strong id="status">checking...</strong></span>
-        <button id="new">New job</button>
+        <span class="grow">Job <code>${jobId}</code> <span class="status" id="status">checking...</span></span>
+        <button id="new" class="btn">${icons.plus} New job</button>
       </div>
       <p id="info" class="hint"></p>
       <p id="error" class="error"></p>
@@ -38,6 +39,7 @@ export function showResults(app, jobId) {
     }
     if (stopped) return;
     $("status").textContent = job.status;
+    $("status").className = "status " + job.status;
     $("mock").hidden = job.mock !== true;
     $("info").textContent = [
       job.kind ? job.kind.toUpperCase() : "",
@@ -64,8 +66,8 @@ export function showResults(app, jobId) {
     if (job.kind === "s2") {
       box.innerHTML = `
         <div class="panels">
-          <div class="box"><h2>All in focus</h2><img src="${fileUrl(jobId, "all_in_focus.png")}" alt="all-in-focus image"></div>
-          <div class="box"><h2>Height map</h2><img src="${fileUrl(jobId, "height_preview.png")}" alt="height map"></div>
+          <div class="box"><h2>${icons.image} All in focus</h2><img src="${fileUrl(jobId, "all_in_focus.png")}" alt="all-in-focus image"></div>
+          <div class="box"><h2>${icons.height} Height map</h2><img src="${fileUrl(jobId, "height_preview.png")}" alt="height map"></div>
         </div>`;
       return null;
     }
