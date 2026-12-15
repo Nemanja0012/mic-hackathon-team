@@ -2,6 +2,7 @@
 // parameters, start a run on the harness, and see recent runs.
 import { listSolvers, listRuns, startRun, TASKS_OF } from "./bench-api.js";
 import { icons } from "./icons.js";
+import { when, took } from "./time.js";
 
 function fieldRow(key, value) {
   const id = "p-" + key;
@@ -120,12 +121,14 @@ export function showBenchStart(app) {
     $("runs-error").textContent = "";
     listRuns().then((runs) => {
       if (!runs.length) { $("runs").innerHTML = '<p class="hint">no runs yet</p>'; return; }
+      runs = runs.slice().sort((a, b) => String(b.created).localeCompare(String(a.created)));   // newest first
       $("runs").innerHTML = `<table class="runs-table">
-        <thead><tr><th>Task</th><th>Solver</th><th>Seed</th><th>Status</th><th>Score</th><th></th></tr></thead>
+        <thead><tr><th>Started</th><th>Task</th><th>Solver</th><th>Seed</th><th>Status</th><th>Score</th><th>Took</th><th></th></tr></thead>
         <tbody>${runs.map((r) => `<tr>
-          <td>${r.task}</td><td>${r.solver}</td><td>${r.seed}</td>
+          <td title="${r.created || ""}">${when(r.created)}</td><td>${r.task}</td><td>${r.solver}</td><td>${r.seed}</td>
           <td><span class="status ${r.status}">${r.status}</span></td>
           <td>${r.score && r.score.score != null ? r.score.score.toFixed(4) : ""}</td>
+          <td>${took(r.wall_time_s)}</td>
           <td><a href="#/run/${r.run_id}">${icons.next} open</a></td></tr>`).join("")}</tbody></table>`;
     }).catch((e) => {
       $("runs").innerHTML = "";

@@ -3,6 +3,7 @@
 import { getRun, runFileUrl } from "./bench-api.js";
 import { showViewer } from "./viewer.js";
 import { icons } from "./icons.js";
+import { when } from "./time.js";
 
 const POLL_MS = 1000;
 const SCORE_KEYS = ["score", "in_focus_fraction", "height_rms_nm", "f_score", "precision", "recall", "tau_nm",
@@ -12,6 +13,33 @@ function fmt(v) {
   if (typeof v === "number") return Number.isInteger(v) ? String(v) : v.toFixed(4);
   if (Array.isArray(v)) return v.map(fmt).join(", ");
   return String(v);
+}
+
+// Colour bars for the preview images. The server colours them with matplotlib "viridis" (height) and "RdBu_r"
+// (error), so these stops match. The numbers come from the run record (color_ranges, diagnostics).
+const VIRIDIS = ["#440154", "#472d7b", "#3b528b", "#2c728e", "#21918c", "#28ae80", "#5ec962", "#addc30", "#fde725"];
+const RDBU_R = ["#053061", "#2166ac", "#4393c3", "#92c5de", "#f7f7f7", "#f4a582", "#d6604d", "#b2182b", "#67001f"];
+
+function legend(stops, left, middle, right, caption) {
+  return `<div class="legend">
+    <div class="legend-bar" style="background: linear-gradient(to right, ${stops.join(", ")})"></div>
+    <div class="legend-labels"><span>${left}</span><span>${middle}</span><span>${right}</span></div>
+    <p class="hint">${caption}</p></div>`;
+}
+
+function heightLegend(run) {
+  const r = run.color_ranges && run.color_ranges.height_um;
+  if (!r) return legend(VIRIDIS, "low", "", "high", "Colour is height: dark purple is the lowest, yellow the highest. This run has no stored range.");
+  const span = r[1] - r[0];
+  return legend(VIRIDIS, "0 \u00b5m", (span / 2).toFixed(2) + " \u00b5m", span.toFixed(2) + " \u00b5m",
+    "Height above the lowest part of the field (1st to 99th percentile). Dark purple is low, yellow is high. Black is not a number.");
+}
+
+function errorLegend(run) {
+  const lim = run.diagnostics && run.diagnostics.height_error_p99_um;
+  if (lim == null) return legend(RDBU_R, "too low", "right", "too high", "Blue: the height map is lower than the truth. Red: higher. White: correct.");
+  return legend(RDBU_R, "\u2212" + lim.toFixed(2) + " \u00b5m", "0", "+" + lim.toFixed(2) + " \u00b5m",
+    "Estimated height minus true height, an overall offset removed. Blue: our map is too low. Red: too high. White: correct. Scale is the 99th percentile of the error.");
 }
 
 function scoreCard(score) {
@@ -55,6 +83,7 @@ export function showBenchResults(app, runId) {
     $("status").className = "status " + run.status;
     $("info").textContent = [
       run.task, run.solver, "seed " + run.seed,
+      run.created ? "started " + when(run.created) : "",
       run.instrument_time_s != null ? `instrument time ${run.instrument_time_s.toFixed(1)} s` : "",
       run.wall_time_s != null ? `wall ${run.wall_time_s.toFixed(1)} s` : "",
     ].filter(Boolean).join("  |  ");
@@ -84,8 +113,8 @@ export function showBenchResults(app, runId) {
       box.innerHTML = `
         <div class="panels">
           <div class="box"><h2>${icons.image} All in focus</h2><img src="${runFileUrl(runId, "result/image.png")}" alt="all-in-focus image"></div>
-          <div class="box"><h2>${icons.height} Height map</h2><img src="${runFileUrl(runId, "result/height_preview.png")}" alt="height map"></div>
-          ${hasErr ? `<div class="box"><h2>${icons.alert} Height error (practice seeds)</h2><img src="${runFileUrl(runId, "diagnostics/height_error.png")}" alt="height error"></div>` : ""}
+          <div class="box"><h2>${icons.height} Height map</h2><img src="${runFileUrl(runId, "result/height_preview.png")}" alt="height map">${heightLegend(run)}</div>
+          ${hasErr ? `<div class="box"><h2>${icons.alert} Height error (practice seeds)</h2><img src="${runFileUrl(runId, "diagnostics/height_error.png")}" alt="height error">${errorLegend(run)}</div>` : ""}
           ${card}
         </div>`;
       return null;
