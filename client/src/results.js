@@ -71,7 +71,7 @@ export function showResults(app, jobId) {
         </div>`;
       return null;
     }
-    return showViewer(box, jobId, job.files || []);
+    return showViewer(box, (name) => fileUrl(jobId, name), job.files || []);
   }
 
   poll();

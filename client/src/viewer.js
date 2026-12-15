@@ -3,10 +3,11 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
-import { fileUrl } from "./api.js";
 import { icons } from "./icons.js";
 
-export function showViewer(box, jobId, files) {
+// urlFor(name): file name (as listed in `files`) -> URL. Lets both the job flow (/api/jobs) and the bench run
+// flow (/api/runs) share this viewer.
+export function showViewer(box, urlFor, files) {
   box.innerHTML = `
     <div class="box">
       <div class="row">
@@ -84,25 +85,25 @@ export function showViewer(box, jobId, files) {
 
   let disposed = false;
   const loader = new PLYLoader();
-  const load = (name) => new Promise((res, rej) => loader.load(fileUrl(jobId, name), res, undefined, rej));
+  const load = (name) => new Promise((res, rej) => loader.load(urlFor(name), res, undefined, rej));
 
   (async () => {
-    const hasLod = files.includes("model_lod.ply");
-    const hasFull = files.includes("model.ply");
+    const lod = files.find((f) => f.endsWith("model_lod.ply"));
+    const full = files.find((f) => f.endsWith("model.ply") && f !== lod);
     try {
-      if (hasLod) {
-        const g = await load("model_lod.ply");
+      if (lod) {
+        const g = await load(lod);
         if (disposed) return;
         show(g, true);
-        stateEl.textContent = hasFull ? "showing preview model (model_lod.ply), loading full model..." : "showing model_lod.ply";
+        stateEl.textContent = full ? "showing preview model (model_lod.ply), loading full model..." : "showing model_lod.ply";
       }
-      if (hasFull) {
-        const g = await load("model.ply");
+      if (full) {
+        const g = await load(full);
         if (disposed) return;
-        show(g, !hasLod);
+        show(g, !lod);
         stateEl.textContent = "showing full model (model.ply)";
       }
-      if (!hasLod && !hasFull) stateEl.textContent = "this job has no model file";
+      if (!lod && !full) stateEl.textContent = "this job has no model file";
     } catch (e) {
       if (!disposed) {
         stateEl.textContent = "could not load the model";
