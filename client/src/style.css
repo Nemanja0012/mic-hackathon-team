@@ -142,3 +142,6 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 @media (max-width: 619px) {
   .run-summary { grid-template-columns: 1fr; }
 }
+.swatches li.unused { opacity: 0.45; }
+.swatches small { color: var(--muted); }
+.swatches .sw-text { line-height: 1.15; }

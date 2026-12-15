@@ -27,10 +27,13 @@ export function heightLegend(ranges) {
 export function wdLegend(ranges) {
   const lv = ranges && ranges.wd_levels;
   if (!lv || !lv.length) return `<div class="legend"><p class="hint">No working distance legend for this run.</p></div>`;
-  // One colour per working distance (one per recorded frame). Short distance = high point, long = low point.
-  const swatches = lv.map((l) => `<li><span class="swatch" style="background:${l.color}"></span>${l.mm.toFixed(4)} mm</li>`).join("");
-  return `<div class="legend"><ul class="swatches">${swatches}</ul>
-    <p class="hint">Each colour is one working distance, the frame the pixel is in focus in, as the instrument reports it. Listed from the shortest distance (highest points) to the longest (lowest points). Neighbouring distances get very different colours on purpose.</p></div>`;
+  // One colour per recorded frame, shortest working distance (highest points) first. A frame that no pixel picked is marked unused.
+  const pct = (s) => (s > 0 && s < 0.001 ? "<0.1%" : (s * 100).toFixed(1) + "%");
+  const items = lv.map((l, i) => `<li class="${l.share === 0 ? "unused" : ""}"><span class="swatch" style="background:${l.color}"></span>
+    <span class="sw-text"><b>${i + 1}</b> ${l.mm.toFixed(4)} mm<br><small>${l.share == null ? "" : l.share === 0 ? "unused" : pct(l.share) + " of pixels"}</small></span></li>`).join("");
+  const used = lv.filter((l) => l.share > 0).length;
+  return `<div class="legend"><p class="hint"><b>${lv.length}</b> frames recorded, <b>${used}</b> used by at least one pixel.</p><ul class="swatches">${items}</ul>
+    <p class="hint">Each colour is one frame: the working distance it was recorded at, as the instrument reports it. Listed from the shortest distance (highest points) to the longest (lowest points). Neighbouring distances get very different colours on purpose.</p></div>`;
 }
 
 export function errorLegend(lim) {

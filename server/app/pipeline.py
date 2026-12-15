@@ -81,6 +81,7 @@ def _run_s2(state, out: Path, input_root: Path | None, timings: dict) -> bool:
     Image.fromarray(mock.colour_preview(res["height_um"])).save(out / "height_preview.png", compress_level=1)
     np.save(out / "height_um.npy", res["height_um"])
     np.save(out / "focus_wd_mm.npy", res["focus_wd_mm"])
+    (out / "frame_wds.json").write_text(json.dumps([f["wd_mm"] for f in meta["frames"]]))   # for the legend
     return False, ["all_in_focus.png", "height_preview.png", "height_um.npy", "focus_wd_mm.npy"]
 
 

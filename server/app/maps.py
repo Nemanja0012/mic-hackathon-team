@@ -42,42 +42,53 @@ def hexes(rgb):
 MAX_LEVELS = 40
 
 
-def wd_levels(path: Path):
-    """The distinct working distances in focus_wd_mm.npy, sorted ascending (short distance = high point). The
-    scored map holds one value per recorded frame, so this is one level per frame. A map with more than 40
-    different values is cut into 40 equal steps."""
-    a = np.asarray(load(path), np.float32)
-    a = a[np.isfinite(a)]
-    if a.size == 0:
-        return []
-    u = np.unique(a)
+def wd_levels(path: Path, all_wds=None):
+    """The working distances the legend lists, sorted ascending (short distance = high point).
+    all_wds: the working distances of every frame that was recorded. With it the legend lists every frame, used or
+    not. Without it, only the distinct values found in focus_wd_mm.npy. A map with more than 40 values is cut into
+    40 equal steps."""
+    if all_wds is not None and len(all_wds):
+        u = np.unique(np.round(np.asarray(all_wds, np.float64), 5))
+    else:
+        a = np.asarray(load(path), np.float32)
+        a = a[np.isfinite(a)]
+        if a.size == 0:
+            return []
+        u = np.unique(a)
     if len(u) > MAX_LEVELS:
         u = np.linspace(float(u[0]), float(u[-1]), MAX_LEVELS)
     return [float(v) for v in u]
 
 
-def wd_legend(path: Path):
-    lv = wd_levels(path)
+def _index_of(x, lv):
+    """Index of the nearest level for every value of x (NaN goes to level 0, callers mask it)."""
+    lv = np.asarray(lv, np.float64)
+    xs = np.nan_to_num(np.asarray(x, np.float64), nan=lv[0])
+    if len(lv) == 1:
+        return np.zeros(xs.shape, dtype=int)
+    i = np.searchsorted(lv, xs).clip(1, len(lv) - 1)
+    return np.where(np.abs(xs - lv[i - 1]) <= np.abs(lv[i] - xs), i - 1, i)
+
+
+def wd_legend(path: Path, all_wds=None):
+    """One entry per level: its working distance (mm), colour and the share of pixels that have it (0 = unused)."""
+    lv = wd_levels(path, all_wds)
+    if not lv:
+        return []
+    a = np.asarray(load(path), np.float64)
+    ok = np.isfinite(a)
+    counts = np.bincount(_index_of(a[ok], lv), minlength=len(lv))
+    share = counts / max(int(ok.sum()), 1)
     cols = hexes(palette(len(lv)))
-    return [{"mm": round(v, 5), "color": c} for v, c in zip(lv, cols)]
+    return [{"mm": round(v, 5), "color": c, "share": round(float(s), 4)} for v, c, s in zip(lv, cols, share)]
 
 
 def colour_levels(x, levels):
     """RGB uint8 of x, each pixel taking the colour of its nearest level. NaN is black."""
     x = np.asarray(x, np.float64)
-    lv = np.asarray(levels, np.float64)
-    pal = palette(len(lv))
-    idx = np.abs(x[..., None] - lv).argmin(-1) if len(lv) <= 4 else _nearest(x, lv)
-    rgb = pal[idx]
+    rgb = palette(len(levels))[_index_of(x, levels)]
     rgb[~np.isfinite(x)] = 0
     return rgb
-
-
-def _nearest(x, lv):
-    xs = np.nan_to_num(x, nan=lv[0])
-    i = np.searchsorted(lv, xs).clip(1, len(lv) - 1)
-    left, right = lv[i - 1], lv[i]
-    return np.where(np.abs(xs - left) <= np.abs(right - xs), i - 1, i)
 
 
 def colour(x, lo, hi):
@@ -111,7 +122,7 @@ def range_of(path: Path, digits: int):
     return [round(float(lo), digits), round(float(hi), digits)]
 
 
-def wd_preview_png(folder: Path, cache_name: str = "wd_levels.png") -> Path | None:
+def wd_preview_png(folder: Path, all_wds=None, cache_name: str = "wd_frames.png") -> Path | None:
     """Discrete colour preview of focus_wd_mm.npy (one colour per working distance), written next to it on first
     use. None if there is no such map."""
     npy = folder / "focus_wd_mm.npy"
@@ -121,7 +132,7 @@ def wd_preview_png(folder: Path, cache_name: str = "wd_levels.png") -> Path | No
     if png.is_file() and png.stat().st_mtime >= npy.stat().st_mtime:
         return png
     from PIL import Image
-    levels = wd_levels(npy)
+    levels = wd_levels(npy, all_wds)
     if not levels:
         return None
     buf = io.BytesIO()
@@ -147,3 +158,23 @@ def pixel(folder: Path, x: int, y: int):
 def _num(v):
     v = float(v)
     return round(v, 6) if np.isfinite(v) else None
+
+
+def frame_wds_of_run(run_dir: Path):
+    """Working distances (mm) of the focus stack of a bench run, from its meta.json. The last recorded frame is the
+    scored grab at the median working distance, not part of the stack. None if the run has no meta.json."""
+    import json
+    try:
+        frames = json.loads((run_dir / "meta.json").read_text())["frames"]
+    except (OSError, ValueError, KeyError):
+        return None
+    wds = [f.get("wd_mm") for f in frames[:-1] if f.get("wd_mm") is not None]
+    return wds or None
+
+
+def frame_wds_of_job(out_dir: Path):
+    import json
+    try:
+        return json.loads((out_dir / "frame_wds.json").read_text()) or None
+    except (OSError, ValueError):
+        return None
