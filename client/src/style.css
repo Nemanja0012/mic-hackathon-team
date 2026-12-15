@@ -160,3 +160,4 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 .recent-link:hover, .recent-link:focus-visible { background: var(--accent-soft); border-color: var(--accent); }
 
 .box.wide { grid-column: 1 / -1; }
+[hidden] { display: none !important; }   /* .mock and others set display, which would override the hidden attribute */
