@@ -111,6 +111,9 @@ def prepare_run(solver: str, task: str, seed: int, params: dict | None = None, b
     if backend != "harness":
         raise ValueError("v0 runs on the harness only")
     task_spec(task)
+    if not 0 <= int(seed) < PRACTICE_SEED_LIMIT:
+        raise ValueError("seed %s is not a practice seed: use 0 to %d (scoring needs the truth of the task)"
+                         % (seed, PRACTICE_SEED_LIMIT - 1))
     S = registry.load(solver)
     if not registry.supports(S, task):
         raise ValueError("solver %s does not do task %s (it does %s)" % (solver, task, ", ".join(S.tasks)))

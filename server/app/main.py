@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import config, jobs, pipeline
+from . import config, jobs, pipeline, runs_api
 from .params import DETECTORS, PARAMS, validate_params
 
 KIND_TO_META = {"s2": "focus_stack", "s3": "tilt_series"}
@@ -32,6 +32,7 @@ async def lifespan(app: FastAPI):
     jobs.cleanup(config.JOB_TTL_HOURS)
     pool_cls = ProcessPoolExecutor if config.JOB_EXECUTOR == "process" else ThreadPoolExecutor
     app.state.pool = pool_cls(max_workers=config.JOB_WORKERS)
+    runs_api.recover_interrupted()
 
     async def sweeper():
         while True:
@@ -42,6 +43,7 @@ async def lifespan(app: FastAPI):
     yield
     task.cancel()
     app.state.pool.shutdown(wait=False, cancel_futures=True)
+    runs_api.shutdown_bench_pool(app)
 
 
 app = FastAPI(title="Hackathon 3.23 web app server", lifespan=lifespan)
@@ -71,9 +73,7 @@ def _submit(request: Request, kind: str, detector: str, params: dict, source: di
     return job_id
 
 
-from .runs_api import router as runs_router  # noqa: E402  bench routes, see docs/decisions/0003
-
-app.include_router(runs_router)
+app.include_router(runs_api.router)  # bench routes, see docs/decisions/0003
 
 
 @app.get("/api/health")
