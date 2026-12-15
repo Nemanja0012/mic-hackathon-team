@@ -11,6 +11,7 @@ import sys
 import threading
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -146,7 +147,30 @@ def _dir(run_id):
 
 @router.get("/api/runs/{run_id}")
 def get_run(run_id: str):
-    return _dir(run_id)[1]
+    d, info = _dir(run_id)
+    if info.get("status") == "done" and str(info.get("task", "")).startswith("S2") and "color_ranges" not in info:
+        rng = _height_range(d / "result" / "height_um.npy")       # runs made before the range was stored
+        if rng:
+            info = {**info, "color_ranges": {"height_um": rng}}
+    return info
+
+
+@lru_cache(maxsize=64)
+def _height_range_cached(path: str, mtime: float):
+    import numpy as np
+    h = np.load(path, mmap_mode="r")
+    h = np.asarray(h, float)
+    if not np.isfinite(h).any():
+        return None
+    lo, hi = np.nanpercentile(h, [1, 99])                          # the same percentiles the preview is coloured with
+    return [round(float(lo), 4), round(float(hi), 4)]
+
+
+def _height_range(path: Path):
+    try:
+        return _height_range_cached(str(path), path.stat().st_mtime)
+    except (OSError, ValueError):
+        return None
 
 
 @router.get("/api/runs/{run_id}/files/{path:path}")

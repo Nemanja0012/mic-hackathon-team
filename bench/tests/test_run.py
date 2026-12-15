@@ -26,6 +26,8 @@ def test_done_run_record(fake_backend):
     meta = json.loads((d / "meta.json").read_text())
     assert len(meta["frames"]) == 3 and info["n_frames"] == 3
     assert info["score"]["score"] == 0.5 and info["instrument_time_s"] == 7.0
+    lo, hi = info["color_ranges"]["height_um"]                      # the viewer draws its colour legend from this
+    assert lo <= hi
     assert run.read_run(d)["status"] == "done"
     names = [json.loads(l)["name"] for l in (d / "trace.jsonl").read_text().splitlines()]
     assert names[0] == "start" and names[-1] == "end"

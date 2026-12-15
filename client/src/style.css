@@ -103,3 +103,8 @@ a.step { text-decoration: none; cursor: pointer; }
   main { padding: 1rem; }
   .grid-2, .panels { grid-template-columns: 1fr; }
 }
+
+.legend { margin-top: 0.6rem; }
+.legend-bar { height: 12px; border-radius: 6px; border: 1px solid var(--line); }
+.legend-labels { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--muted); margin-top: 0.25rem; }
+.legend .hint { margin: 0.35rem 0 0; font-size: 0.82rem; }
