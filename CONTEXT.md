@@ -34,6 +34,17 @@ Every agent reads this first. Keep it short and current. Owner: Nemanja.
 - Every extra frame costs instrument time, which costs score. Choosing how many frames to take is part of the problem.
 - Training data comes from the virtual microscope. Every seed is a new reproducible sample. `last_truth(twin)` gives the true height per pixel on practice seeds.
 
+### Details from the challenge README
+
+- No dataset to download. The virtual microscope makes every sample from a seed. Collect training frames at random positions, magnifications and focus settings. On option B, `mlm3.sem.dataset.fields(n, specimen, seed, mags=...)` does it in bulk.
+- The Paper Project SEM gallery (https://paperproject.org/semgallery/semgallery4c.html) shows real silk paper at 100x, 1000x and 2500x. The virtual paper is modelled on it. Use it to judge by eye whether simulated S2-c and S2-d frames look right. It is not a data set.
+- Depth of field at the 20 µm aperture: 4 µm (S2-a), 2 µm (S2-b), 33 µm (S2-c), 7 µm (S2-d). Relief: 6 to 9 µm for tin balls, about 60 to 70 µm for silk paper. The paper tasks need many frames.
+- S2 score is measured against the last grabbed frame. An overall height offset is not scored.
+- S3: after every tilt or rotation, call `s.goto_region(tilt_deg, rot_deg)` to re-centre and re-focus. The region of interest is 0.2 to 1 mm from the stage pivot, so it moves when you tilt.
+- S3 truth is the surface seen from tilts 0, 30 and 60 degrees at eight rotations. The best translation is found before scoring, so absolute position is not scored.
+- A top-view height map reaches only part of S3 recall (it misses sides and overhangs). It is still a valid baseline. Tilt series recover the rest.
+- Notebooks: `example.ipynb` (S2, smoke test) and `example_3d_model.ipynb` (S3).
+
 ## Approach
 
 1. S2 first. Take a focus stack (frames at several working distances), pick the sharpest frame per pixel, and use its working distance as height. Refine between frames. Decide how many frames are worth their time cost.
