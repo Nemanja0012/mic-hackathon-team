@@ -149,7 +149,8 @@ def _colormap(x, lo, hi, cmap="viridis"):
     return rgb
 
 
-def _save_s2_result(run_dir: Path, sub: dict) -> None:
+def _save_s2_result(run_dir: Path, sub: dict) -> dict:
+    """Save image, maps and the height preview. Returns the colour range of the preview (for the viewer legend)."""
     from PIL import Image
     out = run_dir / "result"
     out.mkdir(exist_ok=True)
@@ -159,6 +160,7 @@ def _save_s2_result(run_dir: Path, sub: dict) -> None:
     np.save(out / "focus_wd_mm.npy", np.asarray(sub["focus_wd_mm"], np.float32))
     lo, hi = np.nanpercentile(h, [1, 99]) if np.isfinite(h).any() else (0.0, 1.0)
     Image.fromarray(_colormap(h, lo, hi)).save(out / "height_preview.png", compress_level=1)
+    return {"height_um": [round(float(lo), 4), round(float(hi), 4)]}
 
 
 def _save_s2_diagnostics(run_dir: Path, twin, height_um) -> dict:
@@ -239,7 +241,7 @@ def execute_run(run_dir) -> dict:
             raise ValueError("solve() must return a dict, got %s" % type(sub).__name__)
         if task.startswith("S2"):
             _check_s2(sub, spec, ep.recorder)
-            _save_s2_result(run_dir, sub)
+            info["color_ranges"] = _save_s2_result(run_dir, sub)
             score = score_s2(s, np.asarray(sub["height_um"]), np.asarray(sub["focus_wd_mm"]))
             if seed < PRACTICE_SEED_LIMIT:
                 info["diagnostics"] = _save_s2_diagnostics(run_dir, s.twin, sub["height_um"])
