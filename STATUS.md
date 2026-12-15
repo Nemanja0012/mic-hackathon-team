@@ -5,6 +5,7 @@ Updated about every 2 hours and before any merge request. One line per person. L
 | Human | Role | Current task | State | Blocked by / needs | Branch / PR |
 |---|---|---|---|---|---|
 | Nemanja | reviewer-merger | Merge kickoff PR, invite team | doing | | nemanja/hackathon-kickoff |
+| Bojana | frontend | Client: start, settings and results screens, Phase 2 polish done | review | Real results need reconstruction code; params and "both" detector not used by server yet | bojana/client-first-version |
 
 State values: `todo`, `doing`, `review`, `blocked`, `done`.
 
