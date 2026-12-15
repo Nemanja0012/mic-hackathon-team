@@ -1,3 +1,4 @@
+import { rememberJob } from "./recent.js";
 // Results screen. State comes only from the server (GET /api/jobs/{id}) and the URL, so any number of tabs can show
 // the same job. Returns a dispose function that stops polling and frees the 3D viewer.
 import { getJob, fileUrl } from "./api.js";
@@ -53,6 +54,7 @@ export function showResults(app, jobId) {
       return;
     }
     if (job.status === "done") {
+      rememberJob(jobId);
       if (!shown) {
         shown = true;
         disposeResult = render(job);
