@@ -1,5 +1,6 @@
-"""S2: the focus stack of acquisition/run_s2.py, reconstructed by reconstruction/s2.py (sub-frame focus fit, fill of
-textureless areas). Compare with s2_stack_baseline, which keeps the plain sharpest-frame fusion."""
+"""S2: the focus stack of acquisition/run_s2.py, reconstructed by reconstruction/s2.py (Petar's method: band-pass focus
+energy, sub-frame Gaussian peak fit, edge-aware smoothing of the height map). Compare with s2_stack_baseline, which
+keeps the plain sharpest-frame fusion."""
 from acquisition import run_s2
 from reconstruction import s2
 
