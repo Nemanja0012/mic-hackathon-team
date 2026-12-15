@@ -134,3 +134,30 @@ def test_old_run_gets_height_range_for_the_legend(client, runs_env):
 def test_run_without_height_file_has_no_range(client, runs_env):
     rid = make_run(runs_env, task="S2-b")
     assert "color_ranges" not in client.get(f"/api/runs/{rid}").json()
+
+
+def _write_maps(runs_env):
+    import numpy as np
+    d = next(runs_env.rglob("run.json")).parent / "result"
+    h = np.linspace(0.0, 4.0, 60).reshape(6, 10).astype(np.float32)
+    np.save(d / "height_um.npy", h)
+    np.save(d / "focus_wd_mm.npy", (5.8 - h * 1e-3).astype(np.float32))
+    return h
+
+
+def test_wd_preview_pixel_and_ranges(client, runs_env):
+    rid = make_run(runs_env)
+    h = _write_maps(runs_env)
+    info = client.get(f"/api/runs/{rid}").json()
+    assert "wd_mm" in info["color_ranges"] and "height_um" in info["color_ranges"]
+    r = client.get(f"/api/runs/{rid}/wd_preview.png")
+    assert r.status_code == 200 and r.content[:4] == b"\x89PNG"
+    p = client.get(f"/api/runs/{rid}/pixel?x=3&y=2").json()
+    assert abs(p["height_um"] - float(h[2, 3])) < 1e-5 and abs(p["focus_wd_mm"] - (5.8 - float(h[2, 3]) * 1e-3)) < 1e-5
+    assert client.get(f"/api/runs/{rid}/pixel?x=99&y=2").status_code == 400
+
+
+def test_pixel_without_maps_is_404(client, runs_env):
+    rid = make_run(runs_env)
+    assert client.get(f"/api/runs/{rid}/pixel?x=1&y=1").status_code == 404
+    assert client.get(f"/api/runs/{rid}/wd_preview.png").status_code == 404

@@ -131,3 +131,16 @@ def test_ply_roundtrip_and_decimation():
     assert 0.3 * target <= len(Fd) <= target
     assert Fd.max() < len(Vd)
     assert np.allclose(Vd.min(0), V.min(0), atol=0.2) and np.allclose(Vd.max(0), V.max(0), atol=0.2)
+
+
+def test_example_job_has_wd_map_and_pixel_values(client):
+    job_id = client.post("/api/examples/tin_balls_s2/run").json()["job_id"]
+    for _ in range(100):
+        job = client.get(f"/api/jobs/{job_id}").json()
+        if job["status"] == "done":
+            break
+        time.sleep(0.2)
+    assert "wd_mm" in job["color_ranges"] and "height_um" in job["color_ranges"]
+    assert client.get(f"/api/jobs/{job_id}/wd_preview.png").content[:4] == b"\x89PNG"
+    p = client.get(f"/api/jobs/{job_id}/pixel?x=10&y=20").json()
+    assert p["x"] == 10 and p["y"] == 20 and p["height_um"] is not None and p["focus_wd_mm"] is not None

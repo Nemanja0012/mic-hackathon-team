@@ -108,3 +108,6 @@ a.step { text-decoration: none; cursor: pointer; }
 .legend-bar { height: 12px; border-radius: 6px; border: 1px solid var(--line); }
 .legend-labels { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--muted); margin-top: 0.25rem; }
 .legend .hint { margin: 0.35rem 0 0; font-size: 0.82rem; }
+
+.pixel-readout { font-family: ui-monospace, monospace; font-size: 0.9rem; border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem 0.75rem; margin: 0 0 1rem; min-height: 1.4em; }
+img.pixmap { cursor: crosshair; }

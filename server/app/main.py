@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import config, jobs, pipeline, runs_api
+from . import config, jobs, maps, pipeline, runs_api
 from .params import DETECTORS, PARAMS, validate_params
 
 KIND_TO_META = {"s2": "focus_stack", "s3": "tilt_series"}
@@ -162,7 +162,37 @@ def job_status(job_id: str):
     state = jobs.read(job_id) if job_id.isalnum() else None
     if state is None:
         raise _error(404, f"unknown job: {job_id}")
-    return jobs.public(state)
+    pub = jobs.public(state)
+    if state["status"] == "done" and state["kind"] == "s2" and "height_um.npy" in state.get("files", []):
+        out = jobs.job_dir(job_id) / "out"
+        r = {"height_um": maps.range_of(out / "height_um.npy", 4), "wd_mm": maps.range_of(out / "focus_wd_mm.npy", 6)}
+        pub = {**pub, "color_ranges": {k: v for k, v in r.items() if v}}
+    return pub
+
+
+def _done_s2_out(job_id: str):
+    state = jobs.read(job_id) if job_id.isalnum() else None
+    if state is None:
+        raise _error(404, f"unknown job: {job_id}")
+    if state["status"] != "done" or "height_um.npy" not in state.get("files", []):
+        raise _error(404, f"job {job_id} has no per-pixel maps")
+    return jobs.job_dir(job_id) / "out"
+
+
+@app.get("/api/jobs/{job_id}/wd_preview.png")
+def job_wd_preview(job_id: str):
+    png = maps.wd_preview_png(_done_s2_out(job_id))
+    if png is None:
+        raise _error(404, "this job has no working-distance map")
+    return FileResponse(png, headers=CACHE_HEADERS)
+
+
+@app.get("/api/jobs/{job_id}/pixel")
+def job_pixel(job_id: str, x: int, y: int):
+    v = maps.pixel(_done_s2_out(job_id), x, y)
+    if v is None:
+        raise _error(400, "that pixel is outside the map")
+    return v
 
 
 @app.get("/api/jobs/{job_id}/files/{name}")
