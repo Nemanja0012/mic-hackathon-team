@@ -1,4 +1,5 @@
-"""S2 baseline: the focus stack of acquisition/run_s2.py, unchanged, as a bench solver."""
+"""S2 baseline: the focus stack of acquisition/run_s2.py with the plain sharpest-frame fusion, as a bench solver.
+It stays on the plain fusion so its score stays comparable as reconstruction/s2.py improves."""
 from acquisition import run_s2
 
 
@@ -8,7 +9,7 @@ class S2StackBaseline:
     params = {"step_factor": 1.0}       # WD step in units of the task's depth of field
 
     def solve(self, ep, params):
-        result, _meta = run_s2.run(ep.session, step_factor=float(params["step_factor"]))
+        result, _meta = run_s2.run(ep.session, step_factor=float(params["step_factor"]), method="plain")
         return result
 
 
