@@ -95,8 +95,8 @@ export function showBenchResults(app, runId) {
       const extra = hasErr ? `<div class="box"><h2>${icons.alert} Height error (practice seeds)</h2><img src="${runFileUrl(runId, "diagnostics/height_error.png")}" alt="height error">${errorLegend(lim)}</div>` : "";
       box.innerHTML = mapPanels({
         imageUrl: runFileUrl(runId, "result/image.png"),
-        heightUrl: runFileUrl(runId, "result/height_preview.png"),
-        wdUrl: `/api/runs/${encodeURIComponent(runId)}/wd_preview.png`,
+        heightUrl: runFileUrl(runId, "result/height_preview.png") + "?colours=2",   // bump when the server's colours change
+        wdUrl: `/api/runs/${encodeURIComponent(runId)}/wd_preview.png?colours=2`,
         ranges: run.color_ranges, extra,
       });
       attachPixelReadout(box, (x, y) => `/api/runs/${encodeURIComponent(runId)}/pixel?x=${x}&y=${y}`);

@@ -20,6 +20,7 @@ from .params import DETECTORS, PARAMS, validate_params
 
 KIND_TO_META = {"s2": "focus_stack", "s3": "tilt_series"}
 CACHE_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable"}  # job ids are content hashes
+PREVIEW_HEADERS = {"Cache-Control": "no-cache"}  # previews are redrawn when the colours change: the browser revalidates
 
 
 def _error(status: int, message: str) -> HTTPException:
@@ -193,7 +194,7 @@ def job_wd_preview(job_id: str):
     png = maps.wd_preview_png(out, maps.frame_wds_of_job(out))
     if png is None:
         raise _error(404, "this job has no working-distance map")
-    return FileResponse(png, headers=CACHE_HEADERS)
+    return FileResponse(png, headers=PREVIEW_HEADERS)
 
 
 @app.get("/api/jobs/{job_id}/pixel")
@@ -211,6 +212,10 @@ def job_file(job_id: str, name: str, request: Request):
         raise _error(404, f"unknown job: {job_id}")
     if state["status"] != "done" or name not in state["files"]:  # only names we listed, so no path tricks
         raise _error(404, f"no file {name} in job {job_id}")
+    if name == "height_preview.png" and state["kind"] == "s2":   # the server's colours, old jobs included
+        png = maps.height_preview_png(jobs.job_dir(job_id) / "out")
+        if png is not None:
+            return FileResponse(png, headers=PREVIEW_HEADERS)
     etag = f'"{job_id}-{name}"'
     headers = {**CACHE_HEADERS, "ETag": etag}
     if request.headers.get("if-none-match") == etag:
