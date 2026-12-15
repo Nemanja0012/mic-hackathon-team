@@ -1,33 +1,58 @@
 #!/usr/bin/env bash
-# Copy the web app code (the committed state of this repository) to the team server and restart it.
-# Run it on your own computer, from anywhere inside a clone of the repository:
+# Copy the web app (the committed state of this repository, plus a fresh client build) to the team server and
+# restart it. Run it on your own computer, from anywhere inside a clone of the repository:
 #
-#   infra/sem-server/deploy-app.sh root@<server-ip>
+#   infra/sem-server/deploy-app.sh root@<server-ip>        # asks before it replaces what is deployed
+#   infra/sem-server/deploy-app.sh -y root@<server-ip>     # no question
 #
-# First time: the server needs `WEBAPP=1 bash setup.sh` once (see README.md, "Web app"). After that, run this
-# script whenever the app changes. It uses `git archive`, so it sends what is committed, not unsaved edits.
-# The repository is private, so the server never needs access to GitHub.
+# Needs Node and npm on your computer (the server has none: the client is built here and only client/dist is sent).
+# It sends the last commit of the branch you have checked out (git archive), not unsaved edits. The repository is
+# private, so the server never needs access to GitHub.
+# The service itself (mh3-webapp) comes from `WEBAPP=1 bash setup.sh`, see README.md, "Web app".
 set -euo pipefail
 
-target=${1:?usage: deploy-app.sh root@<server-ip>}
-APP_DIR=/opt/mh3/app
+ASK=1
+if [ "${1:-}" = "-y" ]; then ASK=0; shift; fi
+target=${1:?usage: deploy-app.sh [-y] root@<server-ip>}
+APP_DIR=/opt/mh3/mic-hackathon-team
+PORT=8700
 cd "$(git rev-parse --show-toplevel)"
 
+branch=$(git rev-parse --abbrev-ref HEAD)
+commit=$(git rev-parse HEAD)
 if ! git diff --quiet HEAD; then
   echo "Note: you have uncommitted changes. They are not sent (git archive sends the last commit)."
 fi
-echo "Sending commit $(git rev-parse --short HEAD) to $target"
-git archive HEAD | ssh "$target" "mkdir -p $APP_DIR && tar -x -C $APP_DIR && chown -R mh3:mh3 $APP_DIR"
+
+echo "On the server now:  $(ssh "$target" "cat $APP_DIR/DEPLOYED.txt 2>/dev/null | head -1" || true)"
+echo "Will deploy:        $branch @ $commit"
+if [ "$ASK" = 1 ]; then
+  read -r -p "Replace it? [y/N] " answer
+  [ "$answer" = y ] || { echo "Cancelled."; exit 1; }
+fi
+
+if [ -f client/package.json ]; then
+  command -v npm >/dev/null || { echo "npm not found: install Node to build the client" >&2; exit 1; }
+  echo "Building the client"
+  (cd client && npm ci --no-audit --no-fund --silent && npm run build --silent)
+fi
+
+echo "Sending the code"
+git archive HEAD | ssh "$target" "mkdir -p $APP_DIR && tar -x -C $APP_DIR"
+if [ -d client/dist ]; then
+  echo "Sending the client build"
+  tar -C client -c dist | ssh "$target" "rm -rf $APP_DIR/client/dist && mkdir -p $APP_DIR/client && tar -x -C $APP_DIR/client"
+fi
+printf '%s @ %s\ndeployed %s\n' "$branch" "$commit" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  | ssh "$target" "cat > $APP_DIR/DEPLOYED.txt && chown -R mh3:mh3 $APP_DIR"
 
 ssh "$target" bash -s <<REMOTE
 set -euo pipefail
 if ! systemctl cat mh3-webapp >/dev/null 2>&1; then
-  echo "Code copied. The service mh3-webapp does not exist yet: run  TWINS=2 WEBAPP=1 bash setup.sh  on the server."
+  echo "Code copied. The service mh3-webapp does not exist yet: run  WEBAPP=1 bash setup.sh  on the server."
   exit 0
 fi
-sudo -u mh3 -H bash -c "/opt/mh3/app-venv/bin/pip install -q -r $APP_DIR/server/requirements.txt \
-  && cd $APP_DIR/client && npm ci --no-audit --no-fund --silent && npm run build --silent"
 systemctl restart mh3-webapp
-sleep 2
-curl -fsS http://127.0.0.1:8600/api/health && echo " (web app is up)"
+sleep 3
+curl -fsS http://127.0.0.1:$PORT/api/health && echo " (web app is up)"
 REMOTE

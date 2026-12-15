@@ -58,35 +58,52 @@ How the team uses the server: see `docs/TEAM_SERVER.md`.
 
 ## Web app (optional)
 
-The team web app (`server/` and `client/`) can run on the same VM, at `https://app.<domain>`, behind the same
-login as everything else.
+The team web app (`server/`, `client/`, and the bench in `bench/` and `solvers/`) runs on the same VM as the service
+`mh3-webapp`, at `https://webapp.<domain>`, behind the same login as everything else.
 
-Resources (8 GB VM): two twins use up to 3 GB each at peak, so the app service is limited to 2 GB and 2 parallel jobs.
-Change them with `APP_MEM` and `APP_WORKERS`. The app listens on `127.0.0.1:8600` (`APP_PORT`). The script stops if
-that port is taken.
+Boris first deployed it by hand on 15 Dec 2026. `WEBAPP=1` writes down that same layout, so a re-run of `setup.sh`
+keeps it working. A re-run regenerates the nginx file, and a hand edit would be lost.
 
-First time, from your computer (the repository is private, so the code is copied over ssh, not cloned):
+| | |
+|---|---|
+| Code | `/opt/mh3/mic-hackathon-team` (a copy, no `.git`; `DEPLOYED.txt` says which branch and commit) |
+| Python | the shared `/opt/mh3/.venv`, same as the twins |
+| Service | `mh3-webapp`, user `mh3`, `127.0.0.1:8700`, 1 worker (`APP_WORKERS`), memory limit 3G (`APP_MEM`) |
+| Data | job results in `/opt/mh3/webapp-data`, bench runs in `/opt/mh3/runs` |
+| Address | `webapp.<domain>` in nginx and in the certificate (`APP_SUBDOMAIN`) |
+| Uploads | up to 500 MB (`APP_UPLOAD_MB`). nginx is set 10 MB higher, so the app answers instead of nginx |
+
+Resources: 8 GB, shared with two twins (about 3 GB at rest, more when a big S3 frame renders). One S3 frame can take
+about 2 GB, so the web app's limit and worker count stay low. If it struggles, resize the VM.
+
+**Deploy or update**, from your computer. The repository is private, so the code is copied over ssh, not cloned. The
+server has no Node, so the client is built on your computer and only `client/dist` is sent:
 
 ```sh
-infra/sem-server/deploy-app.sh root@<server-ip>      # copies the code; says the service does not exist yet
+infra/sem-server/deploy-app.sh root@<server-ip>
+```
+
+It shows what is deployed now and what it will deploy (branch and commit), and asks before it replaces it. It sends the
+last commit of the branch you have checked out, then restarts the service and checks `/api/health`.
+
+**First time on a new VM:** run `deploy-app.sh` once (it copies the code and says the service is missing), then:
+
+```sh
 scp infra/sem-server/setup.sh root@<server-ip>:
 ssh root@<server-ip> 'TWINS=2 WEBAPP=1 bash setup.sh'
 ```
 
-`WEBAPP=1` installs Node, makes a separate Python environment for the app (`/opt/mh3/app-venv`, so the twins'
-packages are untouched), builds the client, adds the service `mh3-webapp`, adds `app.<domain>` to nginx and the
-certificate, and raises nginx's upload limit to the app's limit (`APP_UPLOAD_MB`, default 500, plus 10).
-
-After a change to the app, run `infra/sem-server/deploy-app.sh root@<server-ip>` again. It copies the last commit,
-reinstalls dependencies, rebuilds the client and restarts the service. Job results are kept in `/opt/mh3/app-data`.
+`WEBAPP=1` adds the service and `webapp.<domain>` to nginx and the certificate, and raises nginx's upload limit.
+Then run `deploy-app.sh` once more to ship the client build.
 
 ```sh
 systemctl status mh3-webapp
 journalctl -u mh3-webapp -f
 ```
 
-Status: written on 15 Dec 2026 and **not yet run on a server**. The nginx config it generates was checked offline, and
-with `WEBAPP=0` it is identical to before.
+Status: written on 15 Dec 2026. The nginx file it generates was compared with the one live on the server: the same,
+except for the order of two lines and the upload limit (200m before, 510m now). `setup.sh` and `deploy-app.sh` were
+**not run on the server**.
 
 ## Day-to-day admin (as root)
 

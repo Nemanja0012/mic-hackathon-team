@@ -33,9 +33,10 @@ address and the password. If you were not given them, post `NEED` there.
 
 ## The web app
 
-If the server was set up with `WEBAPP=1`, the team web app runs at `https://app.<domain>` (ask in Slack for the
-address). It uses the same login. Upload a frame set or run an example. Until the real reconstruction code exists,
-results are labelled mock. Details: `infra/sem-server/README.md`, section "Web app".
+The team web app runs at `https://webapp.<domain>` (ask in Slack for the address). It uses the same login. Upload a
+frame set or run an example. Until the real reconstruction code exists, results are labelled mock. The bench
+(`bench/`, `solvers/`) starts solvers on the harness there, not on the shared twins, so it does not move anyone's stage.
+Details: `infra/sem-server/README.md`, section "Web app".
 
 ## Rules
 

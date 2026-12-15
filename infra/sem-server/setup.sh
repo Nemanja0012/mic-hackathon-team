@@ -15,18 +15,18 @@
 #   MLM3_REF     MLM3_Challenges commit or branch              (default 7043f1d, tested)
 #   SWAP_GB      swap file size if the VM has no swap file     (default 4)
 #   AUTH_USER    basic-auth user name                          (default team)
-#   WEBAPP       1 = also run our web app (server/ and client/) (default 0)
-#   APP_PORT     local port of the web app                     (default 8600)
-#   APP_WORKERS  parallel reconstruction jobs                  (default 2)
-#   APP_MEM      memory limit of the web app service           (default 2G)
-#   APP_UPLOAD_MB  largest upload the web app accepts          (default 500)
-#   APP_REPO     git URL of the app code (public repos only; default: none, see "Web app" in README.md)
+#   WEBAPP       1 = also run our web app (server/ and client/)   (default 0)
+#   APP_SUBDOMAIN  its address: <APP_SUBDOMAIN>.<DOMAIN>             (default webapp)
+#   APP_PORT     its local port                                    (default 8700)
+#   APP_WORKERS  parallel jobs of its worker pool                  (default 1)
+#   APP_MEM      memory limit of its service                       (default 3G)
+#   APP_UPLOAD_MB  largest upload it accepts                       (default 500)
 #
 # Layout: everything in /opt/mh3, services run as user mh3.
 #   twin N:    EM API 127.0.0.1:(8200 + 100 N), page +10      -> https://twinN.<DOMAIN>
 #   MCP N:     127.0.0.1:(8000 + N)/mcp                        -> https://mcpN.<DOMAIN>/mcp
 #   Jupyter:   127.0.0.1:8888                                  -> https://jupyter.<DOMAIN>
-#   Web app:   127.0.0.1:8600 (WEBAPP=1)                       -> https://app.<DOMAIN>
+#   Web app:   127.0.0.1:8700 (WEBAPP=1)                       -> https://webapp.<DOMAIN>
 # The basic-auth password is generated once and written to /root/mh3-credentials.txt (never printed).
 set -euo pipefail
 
@@ -36,17 +36,17 @@ MLM3_REF=${MLM3_REF:-7043f1d}
 SWAP_GB=${SWAP_GB:-4}
 AUTH_USER=${AUTH_USER:-team}
 WEBAPP=${WEBAPP:-0}
-APP_PORT=${APP_PORT:-8600}
-APP_WORKERS=${APP_WORKERS:-2}
-APP_MEM=${APP_MEM:-2G}
+APP_SUBDOMAIN=${APP_SUBDOMAIN:-webapp}
+APP_PORT=${APP_PORT:-8700}
+APP_WORKERS=${APP_WORKERS:-1}
+APP_MEM=${APP_MEM:-3G}
 APP_UPLOAD_MB=${APP_UPLOAD_MB:-500}
-APP_REPO=${APP_REPO:-}
 PUBLIC_IP=${PUBLIC_IP:-$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')}
 DOMAIN=${DOMAIN:-${PUBLIC_IP//./-}.sslip.io}
 BASE=/opt/mh3
-APP_DIR=$BASE/app            # the repository (server/, client/, ...)
-APP_VENV=$BASE/app-venv      # its own environment, so the twins' packages are never touched
-APP_DATA=$BASE/app-data      # job results of the web app
+APP_DIR=$BASE/mic-hackathon-team   # the repository copy (server/, client/, bench/, ...), see deploy-app.sh
+APP_DATA=$BASE/webapp-data         # job results of the web app
+RUNS_DIR=$BASE/runs                # bench run records
 CREDS=/root/mh3-credentials.txt
 
 say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -57,6 +57,7 @@ die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 [ -n "$PUBLIC_IP" ] || die "could not find the public IP, set PUBLIC_IP"
 [[ "$WEBAPP" =~ ^[01]$ ]] || die "WEBAPP must be 0 or 1"
 if [ "$WEBAPP" = 1 ]; then
+  [[ "$APP_SUBDOMAIN" =~ ^[a-z0-9-]+$ ]] || die "APP_SUBDOMAIN must be letters, digits and dashes"
   [[ "$APP_PORT" =~ ^[0-9]+$ ]] || die "APP_PORT must be a number"
   [[ "$APP_WORKERS" =~ ^[1-8]$ ]] || die "APP_WORKERS must be 1 to 8"
   [[ "$APP_UPLOAD_MB" =~ ^[0-9]+$ ]] || die "APP_UPLOAD_MB must be a number"
@@ -72,9 +73,6 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq nginx apache2-utils python3-venv python3-dev build-essential git \
   certbot python3-certbot-nginx ufw libgl1 libglib2.0-0 >/dev/null
-if [ "$WEBAPP" = 1 ]; then
-  apt-get install -y -qq nodejs npm >/dev/null   # builds client/dist (Ubuntu 24.04 ships Node 18, enough for Vite 6)
-fi
 
 say "User mh3 and swap"
 id mh3 >/dev/null 2>&1 || useradd -m -s /bin/bash mh3
@@ -155,31 +153,28 @@ Restart=on-failure
 WantedBy=multi-user.target
 EOF
 if [ "$WEBAPP" = 1 ]; then
-  say "Web app (port $APP_PORT, $APP_WORKERS workers, memory limit $APP_MEM)"
-  if [ -n "$APP_REPO" ]; then
-    as_mh3 "{ test -d $APP_DIR/.git || git clone -q $APP_REPO $APP_DIR; } && git -C $APP_DIR pull -q --ff-only"
-  fi
-  test -f "$APP_DIR/server/app/main.py" || die "no app code in $APP_DIR. Copy it first with infra/sem-server/deploy-app.sh, or set APP_REPO"
-  as_mh3 "{ test -x $APP_VENV/bin/python || python3 -m venv $APP_VENV; } \
-    && $APP_VENV/bin/pip install -q -U pip \
-    && $APP_VENV/bin/pip install -q -r $APP_DIR/server/requirements.txt scipy opencv-python-headless \
-    && mkdir -p $APP_DATA"
-  if [ -f "$APP_DIR/client/package.json" ]; then
-    as_mh3 "cd $APP_DIR/client && npm ci --no-audit --no-fund --silent && npm run build --silent"
-  fi
+  say "Web app (port $APP_PORT, $APP_WORKERS worker(s), memory limit $APP_MEM)"
+  test -f "$APP_DIR/server/app/main.py" || die "no app code in $APP_DIR. Run infra/sem-server/deploy-app.sh from your computer first"
+  [ -f "$APP_DIR/client/dist/index.html" ] || say "Warning: no client/dist yet. The API works, the page at / answers 404 until deploy-app.sh ships a build"
+  sed '/^# tests/,$d' "$APP_DIR/server/requirements.txt" > /tmp/mh3-app-req.txt   # runtime packages only
+  as_mh3 "$BASE/.venv/bin/pip install -q -r /tmp/mh3-app-req.txt && mkdir -p $APP_DATA $RUNS_DIR"
   cat > /etc/systemd/system/mh3-webapp.service <<EOF
 [Unit]
-Description=Team web app (FastAPI server, serves client/dist)
+Description=Hackathon 3.23 web app (FastAPI server from $APP_DIR, serves client/dist)
 After=network.target
 
 [Service]
 User=mh3
 WorkingDirectory=$APP_DIR/server
+Environment=MLM3=$BASE/MLM3_Challenges
+Environment=EDMORE=$BASE/EDMORE
+Environment=BENCH_RUNS_DIR=$RUNS_DIR
 Environment=SERVER_DATA_DIR=$APP_DATA
 Environment=JOB_WORKERS=$APP_WORKERS
+Environment=JOB_EXECUTOR=process
 Environment=MAX_UPLOAD_MB=$APP_UPLOAD_MB
 Environment=PYTHONUNBUFFERED=1
-ExecStart=$APP_VENV/bin/uvicorn app.main:app --host 127.0.0.1 --port $APP_PORT --proxy-headers
+ExecStart=$BASE/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port $APP_PORT
 Restart=on-failure
 RestartSec=5
 MemoryMax=$APP_MEM
@@ -212,7 +207,7 @@ chown root:www-data /etc/nginx/htpasswd-mh3 && chmod 640 /etc/nginx/htpasswd-mh3
 say "TLS certificate for $DOMAIN (Let's Encrypt)"
 names="$DOMAIN jupyter.$DOMAIN"
 for i in $(seq 1 "$TWINS"); do names="$names twin$i.$DOMAIN mcp$i.$DOMAIN"; done
-[ "$WEBAPP" = 1 ] && names="$names app.$DOMAIN"
+[ "$WEBAPP" = 1 ] && names="$names $APP_SUBDOMAIN.$DOMAIN"
 BODY_MB=200
 [ "$WEBAPP" = 1 ] && BODY_MB=$((APP_UPLOAD_MB + 10))   # nginx must accept at least what the app accepts
 rm -f /etc/nginx/sites-enabled/default /etc/nginx/conf.d/mh3-mcp.conf
@@ -239,7 +234,7 @@ say "nginx"
   echo "    default 127.0.0.1:8888;"
   echo "    jupyter.$DOMAIN 127.0.0.1:8888;"
   for i in $(seq 1 "$TWINS"); do echo "    twin$i.$DOMAIN 127.0.0.1:$((8210 + 100 * i));"; done
-  [ "$WEBAPP" = 1 ] && echo "    app.$DOMAIN 127.0.0.1:$APP_PORT;"
+  [ "$WEBAPP" = 1 ] && echo "    $APP_SUBDOMAIN.$DOMAIN 127.0.0.1:$APP_PORT;"
   echo "    # MCP"
   for i in $(seq 1 "$TWINS"); do echo "    mcp$i.$DOMAIN 127.0.0.1:$((8000 + i));"; done
   echo "}"
@@ -300,5 +295,5 @@ EOF
 for i in $(seq 1 "$TWINS"); do
   echo "  twin $i       https://twin$i.$DOMAIN    MCP https://mcp$i.$DOMAIN/mcp    script: open_session(task, seed, port=$((8200 + 100 * i)))"
 done
-if [ "$WEBAPP" = 1 ]; then echo "  web app      https://app.$DOMAIN"; fi
+if [ "$WEBAPP" = 1 ]; then echo "  web app      https://$APP_SUBDOMAIN.$DOMAIN"; fi
 exit "$failed"
