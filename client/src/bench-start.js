@@ -1,4 +1,4 @@
-// Start screen for the bench (docs/decisions/0003, "Run mode"): pick a registered solver, a task, a seed and its
+﻿// Start screen for the bench (docs/decisions/0003, "Run mode"): pick a registered solver, a task, a seed and its
 // parameters, start a run on the harness, and see recent runs.
 import { listSolvers, listRuns, startRun, TASKS_OF } from "./bench-api.js";
 import { icons } from "./icons.js";
@@ -78,7 +78,7 @@ export function showBenchStart(app) {
     current = solver;
     const entries = Object.entries(solver.params || {});
     $("params").innerHTML = entries.length
-      ? `<table class="runs-table"><tr><th>Parameter</th><th>Value</th></tr>${entries.map(([k, v]) => fieldRow(k, v)).join("")}</table>`
+      ? `<table class="runs-table compact"><tr><th>Parameter</th><th>Value</th></tr>${entries.map(([k, v]) => fieldRow(k, v)).join("")}</table>`
       : '<p class="hint">this solver has no parameters</p>';
     $("start").disabled = false;
   }
