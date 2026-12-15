@@ -78,7 +78,7 @@ def _reconstruct(frames, meta, params=None, method="auto"):
     return baseline_reconstruct(frames, meta)
 
 
-def run(s, step_factor=1.0, adaptive=True, save_to=None, detector="InLens", params=None, method="auto"):
+def run(s, step_factor=1.0, adaptive=True, save_to=None, detector="InLens", params=None, method="auto", petar_stack=False):
     """Acquire, reconstruct, and leave the scored field as the last grabbed frame.
 
     detector: "InLens", "SE2" or "both". "both" takes the InLens stack, then an SE2 stack at the same working
@@ -87,12 +87,15 @@ def run(s, step_factor=1.0, adaptive=True, save_to=None, detector="InLens", para
     Returns (result, meta). result has image, focus_wd_mm and height_um (see INTERFACES.md). With "both", result is
     the fused map and result["by_detector"] holds {"InLens": ..., "SE2": ..., "fused": ...}; meta["detector"] is
     "both" and meta["stacks"] has the meta of each stack.
+    petar_stack: use Petar's stack for the task (stacks.PETAR_STACK) instead of planning one; step_factor and adaptive are then ignored.
     Score it with: score_s2(s, result["height_um"], result["focus_wd_mm"])
     """
     sem, _ = stacks._mlm3()
     first = "InLens" if detector == "both" else detector
-    wd0 = stacks.setup_s2(s, first)
-    if adaptive:
+    wd0 = stacks.setup_s2(s, first, petar=petar_stack)
+    if petar_stack:                                      # Petar's fixed stack: his range, step and detector settings
+        frames, meta = stacks.focus_stack(s, stacks.petar_wds_mm(s.task, wd0), first)
+    elif adaptive:
         frames, meta = stacks.adaptive_focus_stack(s, step_factor=step_factor, detector=first)
     else:
         frames, meta = stacks.focus_stack(s, stacks.plan_wds_mm(s.task, wd0, step_factor), first)
