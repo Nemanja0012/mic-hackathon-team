@@ -4,6 +4,7 @@ import "./style.css";
 import { health } from "./api.js";
 import { showStart } from "./start.js";
 import { showResults } from "./results.js";
+import { showSettings } from "./settings.js";
 
 const app = document.getElementById("app");
 
@@ -14,7 +15,7 @@ function route() {
   const hash = location.hash.replace(/^#/, "") || "/";
   const job = hash.match(/^\/job\/([A-Za-z0-9]+)$/);
   if (hash === "/settings") {
-    app.innerHTML = '<div class="box">The settings screen is not built yet.</div>';
+    showSettings(app);
   } else if (job) {
     dispose = showResults(app, job[1]);
   } else {
