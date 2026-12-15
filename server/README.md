@@ -54,8 +54,10 @@ All of these are optional and additive. A client that follows only `INTERFACES.m
   blocks the web server. A job waits as `queued` until a worker is free.
 - **State is on disk** (`server/data/jobs/<id>/job.json`, written atomically). Several server processes can share it,
   and a restart loses nothing.
-- **Files are immutable.** They are served with `Cache-Control: immutable`, an `ETag` (a repeat request gets `304`)
-  and byte ranges (`Range`), so a second tab or a reload costs almost nothing.
+- **A reload always shows the latest data.** API answers are `no-store`. Files, previews and the page are `no-cache`
+  with an `ETag`: the browser asks every time and gets `304 Not Modified` (no body) when nothing changed, so a reload
+  costs one small request per file. Only the client build in `/assets/` (hashed file names) is cached for a year.
+  Files also support byte ranges (`Range`). The policy is one middleware in `app/main.py`.
 - **The 3D viewer gets a small model first.** `model_lod.ply` is made by vertex clustering (numpy, O(n)). The mock
   S3 model is 12.5 MB in full and 2.3 MB as the preview. Binary PLY, float32 positions.
 - **Uploads stream to disk** with a size limit (`MAX_UPLOAD_MB`, default 500). They are hashed on the way and

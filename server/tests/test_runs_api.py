@@ -38,7 +38,7 @@ def test_list_get_files(client, runs_env):
     assert [r["run_id"] for r in client.get("/api/runs?task=S2-a").json()["runs"]] == [rid]
     assert client.get(f"/api/runs/{rid}").json()["status"] == "done"
     r = client.get(f"/api/runs/{rid}/files/result/image.png")
-    assert r.status_code == 200 and r.content == b"png" and "immutable" in r.headers["cache-control"]
+    assert r.status_code == 200 and r.content == b"png" and r.headers["cache-control"] == "no-cache"
     assert client.get(f"/api/runs/{rid}/files/../../run.json").status_code in (404,)
     assert client.get(f"/api/runs/{rid}/files/nope.png").status_code == 404
     assert client.get("/api/runs/bogus").status_code == 404
