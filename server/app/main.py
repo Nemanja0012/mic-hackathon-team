@@ -12,15 +12,20 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import config, jobs, maps, pipeline, runs_api
+from . import config, files, jobs, maps, pipeline, runs_api
 from .params import DETECTORS, PARAMS, validate_params
 
 KIND_TO_META = {"s2": "focus_stack", "s3": "tilt_series"}
-CACHE_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable"}  # job ids are content hashes
-PREVIEW_HEADERS = {"Cache-Control": "no-cache"}  # previews are redrawn when the colours change: the browser revalidates
+# Cache policy, in one place (cache_policy below): a reload always shows the latest data.
+#   /assets/*  (client build, file names carry a content hash)  immutable, kept for a year
+#   other /api JSON                                             no-store, never cached
+#   everything else (the page, job and run files, previews)     no-cache: the browser asks again every time and gets
+#                                                               304 Not Modified (no body) when nothing changed
+# A route may set its own Cache-Control (files of a run still in progress: no-store); the policy then leaves it.
+NO_CACHE = {"Cache-Control": "no-cache"}
 
 
 def _error(status: int, message: str) -> HTTPException:
@@ -49,6 +54,20 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Hackathon 3.23 web app server", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["GET", "POST"], allow_headers=["*"])
+
+
+@app.middleware("http")
+async def cache_policy(request: Request, call_next):
+    resp = await call_next(request)
+    if "cache-control" not in resp.headers:
+        path = request.url.path
+        if path.startswith("/assets/"):
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        elif path.startswith("/api/") and resp.headers.get("content-type", "").startswith("application/json"):
+            resp.headers["Cache-Control"] = "no-store"
+        else:
+            resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @app.exception_handler(HTTPException)
@@ -189,12 +208,12 @@ def _done_s2_out(job_id: str):
 
 
 @app.get("/api/jobs/{job_id}/wd_preview.png")
-def job_wd_preview(job_id: str):
+def job_wd_preview(job_id: str, request: Request):
     out = _done_s2_out(job_id)
     png = maps.wd_preview_png(out, maps.frame_wds_of_job(out))
     if png is None:
         raise _error(404, "this job has no working-distance map")
-    return FileResponse(png, headers=PREVIEW_HEADERS)
+    return files.send(request, png, NO_CACHE)
 
 
 @app.get("/api/jobs/{job_id}/pixel")
@@ -215,12 +234,8 @@ def job_file(job_id: str, name: str, request: Request):
     if name == "height_preview.png" and state["kind"] == "s2":   # the server's colours, old jobs included
         png = maps.height_preview_png(jobs.job_dir(job_id) / "out")
         if png is not None:
-            return FileResponse(png, headers=PREVIEW_HEADERS)
-    etag = f'"{job_id}-{name}"'
-    headers = {**CACHE_HEADERS, "ETag": etag}
-    if request.headers.get("if-none-match") == etag:
-        return Response(status_code=304, headers=headers)
-    return FileResponse(jobs.job_dir(job_id) / "out" / name, headers=headers)
+            return files.send(request, png, NO_CACHE)
+    return files.send(request, jobs.job_dir(job_id) / "out" / name, NO_CACHE)
 
 
 _dist = config.REPO_ROOT / "client" / "dist"

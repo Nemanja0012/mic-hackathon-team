@@ -14,10 +14,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import config, maps
+from . import config, files, maps
 
 router = APIRouter()
 MAX_ACTIVE_RUNS = int(os.environ.get("BENCH_MAX_ACTIVE_RUNS", "5"))
@@ -169,12 +168,12 @@ def _levels(path: Path, all_wds=None):
 
 
 @router.get("/api/runs/{run_id}/wd_preview.png")
-def run_wd_preview(run_id: str):
+def run_wd_preview(run_id: str, request: Request):
     d, _ = _dir(run_id)
     png = maps.wd_preview_png(d / "result", maps.frame_wds_of_run(d))
     if png is None:
         raise _err(404, "this run has no working-distance map")
-    return FileResponse(png, headers={"Cache-Control": "no-cache"})
+    return files.send(request, png, {"Cache-Control": "no-cache"})
 
 
 @router.get("/api/runs/{run_id}/pixel")
@@ -190,15 +189,15 @@ def run_pixel(run_id: str, x: int, y: int):
 
 
 @router.get("/api/runs/{run_id}/files/{path:path}")
-def run_file(run_id: str, path: str):
+def run_file(run_id: str, path: str, request: Request):
     d, info = _dir(run_id)
     if path == "result/height_preview.png" and info["status"] == "done":   # the server's colours, old runs included
         png = maps.height_preview_png(d / "result")
         if png is not None:
-            return FileResponse(png, headers={"Cache-Control": "no-cache"})
+            return files.send(request, png, {"Cache-Control": "no-cache"})
     f = (d / path).resolve()
     if not f.is_relative_to(d.resolve()) or not f.is_file() or f.name.endswith(".tmp"):
         raise _err(404, f"no file {path} in run {run_id}")
-    headers = {"Cache-Control": "public, max-age=31536000, immutable"} if info["status"] in ("done", "failed") \
-        else {"Cache-Control": "no-store"}
-    return FileResponse(f, headers=headers)
+    headers = {"Cache-Control": "no-cache"} if info["status"] in ("done", "failed") \
+        else {"Cache-Control": "no-store"}   # finished: revalidate (304 when unchanged); still running: never keep
+    return files.send(request, f, headers)

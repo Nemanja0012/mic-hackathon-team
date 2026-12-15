@@ -49,7 +49,7 @@ def test_examples_run_s2_and_files(client):
     assert set(s["files"]) == {"all_in_focus.png", "height_preview.png", "height_um.npy", "focus_wd_mm.npy"}
     r = client.get(f"/api/jobs/{job_id}/files/all_in_focus.png")
     assert r.status_code == 200 and Image.open(io.BytesIO(r.content)).size == (2048, 1536)
-    assert "immutable" in r.headers["cache-control"]
+    assert r.headers["cache-control"] == "no-cache"
     # same example again: same job, nothing recomputed
     assert client.post("/api/examples/tin_balls_s2/run").json()["job_id"] == job_id
     # conditional request
@@ -219,4 +219,17 @@ def test_previews_revalidate(client):
     for url in (f"/api/jobs/{job_id}/wd_preview.png?colours=2", f"/api/jobs/{job_id}/files/height_preview.png?colours=2"):
         r = client.get(url)
         assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", url
-    assert "immutable" in client.get(f"/api/jobs/{job_id}/files/all_in_focus.png").headers["cache-control"]
+    assert client.get(f"/api/jobs/{job_id}/files/all_in_focus.png").headers["cache-control"] == "no-cache"
+
+
+def test_cache_policy(client):
+    """A reload always gets the latest: API JSON is never cached, files revalidate (304 when unchanged)."""
+    for url in ("/api/health", "/api/jobs", "/api/examples", "/api/params/s2"):
+        assert client.get(url).headers["cache-control"] == "no-store", url
+    job_id = client.post("/api/examples/tin_balls_s2/run").json()["job_id"]
+    wait_done(client, job_id)
+    assert client.get(f"/api/jobs/{job_id}").headers["cache-control"] == "no-store"
+    for name in ("all_in_focus.png", "height_preview.png"):
+        r = client.get(f"/api/jobs/{job_id}/files/{name}")
+        r304 = client.get(f"/api/jobs/{job_id}/files/{name}", headers={"If-None-Match": r.headers["etag"]})
+        assert r304.status_code == 304 and not r304.content, name
