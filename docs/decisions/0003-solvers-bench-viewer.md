@@ -13,6 +13,8 @@ Status: proposed
   **trajectory** (how the solver got there, step by step, on the instrument clock).
 - The bench records the full instrument state at every step, so the viewer only draws and never replays logic.
 - Everything is additive: today's frame set, `reconstruct` functions and web app API stay as they are.
+- **v0** (section 8): start a solver on a task and seed from the web app or the command line, and look at its result
+  and score. Trajectory mode is planned, not built in v0, but the bench records the trace from day one.
 
 ## Context
 
@@ -129,9 +131,23 @@ The bench opens the session, runs the solver, scores the submission, writes thum
 record. The report gives one table per task: mean score, its parts (in-focus fraction and height RMS, or P and R),
 instrument time, wall time and cost, per solver and parameter set. Rows we keep also go into `docs/EXPERIMENTS.md`.
 
-Official numbers come from the harness (option B): its clock counts only instrument time. As we read the spec, on
-option A the clock is wall time, so a slow solver or an LLM thinking would pay for it there. We report wall time
-separately and ask the organizers which clock the secret seeds use.
+### Backends: harness and twin
+
+They are two different simulators with the same SmartSEM calls, not a client and a server:
+
+| | Harness (option B) | Twin (option A) |
+|---|---|---|
+| What it is | `mlm3.sem.GeminiSEM`, a microscope model inside our Python process. It reuses the twin's specimen, contrast and column code as a library | `python -m sem_twin`, a separate server process (EDMORE), reached over TCP like the real GeminiSEM |
+| Focus blur | wave-optical probe per pixel | Gaussian PSF per working-distance bin |
+| Clock (`s.clock_s`) | its own instrument clock: frames, stage moves, kV changes | wall time, with each grabbed frame counted at its scan time (`_TimedTwin`): our compute and an LLM's thinking count |
+| Speed per frame | 1 to 30 s (an S3-c frame at 2048 x 1536 took 130 s on the team server) | 0.1 to 10 s |
+| Drift | off unless `stage_errors=True` | on in the twin's settings |
+| Auto functions | none | autofocus, autostig |
+| Instances | one per Python process, nothing to start | one per running server; two scripts on one twin share one stage |
+
+Both are scored by the same functions. The same solver can score differently on the two, because the blur model
+differs. Official numbers come from the harness, since its clock counts only instrument time. We report wall time
+separately and ask the organizers which backend and clock the secret seeds use.
 
 ## 5. Viewer (in the web app)
 
@@ -144,7 +160,14 @@ separately and ask the organizers which clock the secret seeds use.
 - A score card that shows the factors: in focus x height x time (S2), F x time (S3).
 - **Compare**: two runs of the same task and seed side by side. This is the main tool for choosing between solvers.
 
-### Trajectory mode: how it got there
+### Run mode: start a solver (v0)
+
+A form: solver, task, seed, params (defaults from the solver class). It starts a bench run in the web app's
+existing worker pool, on the harness, and opens the result screen of the new run. Heavy runs go through a queue
+of width one on the team server (8 GB: an S3 frame alone can take 1.9 GB). Only registered solvers can be started,
+never arbitrary code. The same run can be started from the command line with `bench.run`.
+
+### Trajectory mode: how it got there (planned, not in v0)
 
 - A timeline on the instrument clock. Tracks: WD, tilt and rotation, kV, detector, stage moves. Every frame is a
   mark with its thumbnail.
@@ -155,13 +178,15 @@ separately and ask the organizers which clock the secret seeds use.
 
 ### API (additive, the current endpoints stay)
 
-| Method | Path | Response |
-|---|---|---|
-| GET | `/api/runs?task=&solver=` | list of runs with a summary (task, seed, solver, status, score, times, cost) |
-| GET | `/api/runs/{run_id}` | `run.json` |
-| GET | `/api/runs/{run_id}/trace?from=N` | events from index N on, `{"events": [...], "next": M, "status": "..."}` |
-| GET | `/api/runs/{run_id}/files/{path}` | frames, thumbnails, result, diagnostics, agent transcript |
-| POST | `/api/runs` | multipart `file` (ZIP of a run record from a laptop), returns `{"run_id": "..."}` |
+| Method | Path | Response | In v0 |
+|---|---|---|---|
+| GET | `/api/solvers` | registered solvers with their tasks, params and defaults | yes |
+| POST | `/api/runs/start` | JSON `{"solver", "task", "seed", "params"}`, returns `{"run_id": "..."}` | yes |
+| GET | `/api/runs?task=&solver=` | list of runs with a summary (task, seed, solver, status, score, times, cost) | yes |
+| GET | `/api/runs/{run_id}` | `run.json` (its `status` is polled while the run goes) | yes |
+| GET | `/api/runs/{run_id}/files/{path}` | frames, thumbnails, result, diagnostics, agent transcript | yes |
+| GET | `/api/runs/{run_id}/trace?from=N` | events from index N on, `{"events": [...], "next": M, "status": "..."}` | no |
+| POST | `/api/runs` | multipart `file` (ZIP of a run record from a laptop), returns `{"run_id": "..."}` | no |
 
 Polling `trace?from=N` once a second is enough for the live view; no websocket. Files of a finished run are
 immutable and get the same caching as job files today. Files of a running run are not cached.
@@ -225,19 +250,53 @@ Three notes from the first S2 numbers in `docs/EXPERIMENTS.md` that the plan doe
 Continuous tilt (frames during stage motion) is worth a 10-minute check before anyone builds on it. We have not
 seen motion during a frame in the harness code, where a stage move looks like a single timed event.
 
-## 8. Phases and owners
+## 8. v0 scope, phases and owners
+
+### v0: start a solver, see its result
+
+v0 keeps every format of this document (run record, trace event, API paths) and cuts only the implementation:
+
+| Part | v0 |
+|---|---|
+| Instrument wrapper | A proxy put in place of `s.twin` for the time of `solve()`, the real twin restored before scoring. The `mlm3` helpers (`grab`, `set_kv`, `move_stage`, `goto_region`) and `acquisition/` only use `s.twin`, so `acquisition.run_s2.run(s)` works unchanged |
+| Trace | Written from day one. `state` only on frames and after stage moves; other events may leave it empty |
+| Thumbnails | Written from day one (cheap), so trajectory mode can come later without re-running |
+| Backend | Harness only |
+| Diagnostics | S2 height error map only (the scorer already reads `wd_true`). The S3 model coloured by distance comes later |
+| Seeds | `smoke` and `dev`, one episode at a time. Parallel runs later, in separate processes (`grab` uses a temp file per process) |
+| Solver discovery | `solvers/<name>/solver.py` exports `SOLVER`; `--solver` is the folder name |
+| Solvers | `s2_stack_baseline`, `s3_topview_baseline` |
+| Report | One script, CSV and markdown |
+| Web app | `/api/solvers`, `/api/runs/start`, run list, result screen with the score card. No compare screen (two tabs do), no upload of run records, jobs stay as they are |
+
+### Known gaps in v0
+
+1. **The truth guard is not airtight for code solvers.** The proxy covers `s.twin` only. A solver could still reach
+   the truth through `s.sem` (the harness object), `mlm3.sem.score.s3_truth` or `sem_twin.scene3d`. For code
+   solvers v0 relies on review plus a grep for `truth`, `s.sem`, `scene3d` and `Twin`. The LLM agent gets an
+   airtight guard: its `python` tool runs in a separate venv without `mlm3` (on the team server `mlm3` is on the
+   shared venv's path).
+2. **S3 runs are slow on the harness.** A tilt series of ten 2048 x 1536 views can take about 20 minutes per
+   episode. v0 runs S3 on `smoke` only, and S3 solvers may use smaller frames. A frame bank behind the same
+   `Episode` is the likely fix, after v0.
+3. **The team server has 8 GB.** One bench worker at a time, through the web app queue.
+4. **The LLM agent may score zero.** At thumbnail size the fine texture that shows focus is gone, so the agent must
+   compute in `python`. Its v0 goal is a valid submission and a recorded run, not a score.
+
+### Phases
 
 Times are Belgrade, against the timeline in `CONTEXT.md`.
 
 | Phase | What | Owner | Done when | By |
 |---|---|---|---|---|
-| 0. Contract and fixtures | `bench/episode.py`, `bench/run.py`, `solvers/s2_stack_baseline`; two small fixture run records: a real S2-a baseline run and a toy agent trace | bench owner | `smoke` on S2-a writes a run record whose score matches `python -m acquisition.run_s2 S2-a 3 harness`; the frontend can start on the fixtures | Tue 24:00 |
-| 1. Result mode | `/api/runs`, run list, result screen, compare two runs; frame set uploads become run records | backend + frontend | S2-a and S3 baseline runs viewable with score cards | Wed 14:00 |
-| 2. Trajectory mode | Timeline, scrubber, agent panel; `solvers/s3_tilt_baseline`; `solvers/llm_agent` on `smoke` | frontend; solver authors | Both baselines' trajectories viewable | Wed 20:00 |
-| 3. Live | Polling the trace of a running run | frontend | A run on the team server grows on screen | if time allows, before Thu 14:00 |
-| 4. Launch from the GUI | A button that starts a solver | none | | after the event (load and security) |
+| 0. Bench core | Proxy, `bench/run.py`, run record with trace and thumbnails, report, `solvers/s2_stack_baseline`; one fixture run record for the frontend | bench owner | `smoke` on S2-a writes a run record whose score matches `python -m acquisition.run_s2 S2-a 3 harness` | Tue 24:00 |
+| 1. Start and result (v0) | `/api/solvers`, `/api/runs/start`, `/api/runs`, files; start form, run list, result screen with score card; `solvers/s3_topview_baseline` | backend + frontend; bench owner | A solver started from the web app on the team server ends on its result screen, for S2-a and S3 | Wed 14:00 |
+| 2. LLM agent | `solvers/llm_agent`, one provider, S2-a `smoke` | agent author | The agent's run appears in the list with a valid submission | Wed 20:00 |
+| 3. Trajectory mode (planned) | Timeline, scrubber, agent panel, then live polling | frontend | Both baselines' trajectories viewable | after v0, if time allows |
+| 4. Compare, uploads, jobs as runs | The rest of section 5 | backend + frontend | | after v0 |
 
-Result mode comes before trajectory mode: the video and the first milestone need results.
+The research solvers (`s3_tilt_baseline` from the team plan, better S2 height) run in parallel with these phases;
+they need only phase 0.
 
 ## Consequences
 
@@ -267,4 +326,4 @@ Result mode comes before trajectory mode: the video and the first milestone need
 1. Who owns `bench/`? Suggestion: the acquisition pair, since the instrument wrapper sits next to their code.
 2. Which clock do the organizers use for the secret seeds (harness or twin wall time)?
 3. Budget and keys for LLM runs, and which providers we try first.
-4. Can the backend and frontend pairs take phases 1 and 2 on this timeline, or does trajectory mode wait?
+4. Can the backend and frontend pairs take phase 1 (start and result) by Wed 14:00?
