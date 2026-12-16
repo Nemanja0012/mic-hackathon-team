@@ -1,13 +1,7 @@
 """Offline check of solvers/s2_bottom_up on the recorded practice stacks (up2/, with their reference heights).
 
 Each recorded stack stands in for the microscope: the method asks for a grid point, gets that recorded frame and is
-charged for it (instrument time of the stack x frames asked / frames recorded). The image moves sideways with focus
-(about 0.3 px per um), and the recordings do not say at which focus their reference map was taken. So the harness,
-not the method, tries every focus height of the recording for the reference and keeps the best fit: one unknown of
-the recording, fitted per stack. A live run has no such unknown: the scorer uses the last frame grabbed. Score as mlm3.sem.score.score_s2,
-with one stand-in: a pixel counts as in focus if the frame reported for it lies within half the depth of field
-(info.json, dof_um) of the reference height. The method never sees the reference.
-
+charged for it (instrument time of the stack x frames asked / frames recorded). 
     python offline.py                 # all S2-a and S2-b stacks
     python offline.py S2-a_seed7 ...  # chosen stacks
 Memory: frames are read from a memory map, a run holds at most about ten of them. One run at a time.
@@ -60,20 +54,10 @@ def one(label, **kw):
     t0 = time.time()
     out = core.run(lazy, wd, info["pixel_nm"] * 1e-3, info["dof_um"], **kw)
     wall = time.time() - t0
-    rate = np.array(out["shift_px_per_um"]) * 1e3                      # px per mm
-    best = None
-    for w in np.arange(wd.min(), wd.max() + 1e-9, 0.0005):             # the unknown focus of the reference map
-        d = rate * (w - out["registered_to_wd_mm"])
-        h = core._moved(out["height_um"], d[0], d[1]).astype(float)
-        err = h - ref
-        err -= err.mean()
-        r = float(np.sqrt((err ** 2).mean()) * 1e3)
-        if best is None or r < best[0]:
-            best = (r, d)
-    rms, d = best
-    import cv2
-    src = core._moved(out["src"].astype(np.float32), d[0], d[1], interp=cv2.INTER_NEAREST).astype(int)
-    foc = float(np.mean(np.abs(fh[src] - ref) <= info["dof_um"] / 2))
+    err = out["height_um"].astype(float) - ref
+    err -= err.mean()
+    rms = float(np.sqrt((err ** 2).mean()) * 1e3)
+    foc = float(np.mean(np.abs(fh[out["src"]] - ref) <= info["dof_um"] / 2))
     t = info["instrument_time_s"] * len(lazy.asked) / len(wd) + wall
     return dict(label=label, score=foc / (1 + rms / 100) / (1 + t / 600), in_focus=foc, rms_nm=rms, time_s=t,
                 frames=len(lazy.asked), balls=out["n_balls"], extra=out["extra_frames"], wall_s=wall)

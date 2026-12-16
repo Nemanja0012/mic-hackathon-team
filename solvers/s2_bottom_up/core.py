@@ -406,10 +406,12 @@ def _moved(img, dx, dy, border=cv2.BORDER_REPLICATE, interp=cv2.INTER_LINEAR):
     return cv2.warpAffine(img, M, img.shape[::-1], flags=interp, borderMode=border)
 
 
-def run(frames, wd_mm, pix_um, dof_um, start=None, note=None, final=None, **kw):
+def run(frames, wd_mm, pix_um, dof_um, start=None, note=None, stig_shift=(0.0, 0.0), **kw):
     """Whole method on a lazily grabbed grid. frames[i] grabs grid point i at wd_mm[i] (rising).
-    final: grid index of the frame the result must fit pixel for pixel (the scorer compares with the last frame
-    grabbed); default: the last one this function asked for. The stack is registered to it (focus_shift).
+    Registration: the image moves sideways in proportion to the defocus of the field centre (focus_shift) and by
+    a fixed amount when the stigmators are changed (stig_shift, pixels, measured by the caller). The specimen sits
+    where the image is with the field centre in focus and the stigmators at zero, so the stack is registered to
+    its top frame and the height map is then moved to that position.
     Returns dict(height_um, src (grid index reported per pixel), used (grid indices in the model and above),
     n_balls, bottom (grid index), top_um)."""
     p = {**PARAMS, **kw}
@@ -440,12 +442,13 @@ def run(frames, wd_mm, pix_um, dof_um, start=None, note=None, final=None, **kw):
     used = np.asarray(used)
     fh = ((base - wd[used]) * 1e3).astype(np.float32)
     height = m["height_um"]
-    # the model is in the pixel frame of the top frame of the first stack: move it to the final frame
-    last = wd[int(final)] if final is not None else (wd[asked[-1]] if extra else None)
-    shift = (0.0, 0.0)
-    if last is not None and abs(last - ref) > 0:
-        shift = (rate[0] * (last - ref), rate[1] * (last - ref))
-        height = _moved(height, shift[0], shift[1])
+    # the model is in the pixel frame of the top frame of the first stack; move it to where the field centre is
+    # in focus (its median height, centre third of the field) and the stigmators are at zero
+    H, W = height.shape
+    wd_c = base - float(np.median(height[H // 3: 2 * H // 3, W // 3: 2 * W // 3])) * 1e-3
+    shift = (rate[0] * (wd_c - ref) - stig_shift[0], rate[1] * (wd_c - ref) - stig_shift[1])
+    height = _moved(height, shift[0], shift[1])
+    last = wd_c
     src = used[np.abs(height[None] - fh[:, None, None]).argmin(0)]
     m["height_um"] = height
     m["shift_px_per_um"] = [float(rate[0]) * 1e-3, float(rate[1]) * 1e-3]

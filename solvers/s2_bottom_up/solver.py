@@ -5,7 +5,8 @@ Tin balls (S2-a, S2-b), every call a SmartSEM call on ep.session:
      the most focus energy is near the substrate.
   2. Astigmatism on medium frames (1024 x 768, 1.4 s each): a focus sweep around the bottom gives the two line foci
      (core.astigmatism). If they are further apart than the tolerance, both stigmators are set in one step from the
-     measured vector and a shorter sweep checks the result; the stigmator response is updated from that check before
+     measured vector and a shorter sweep checks the result (one more frame measures how far the stigmators moved
+     the image); the stigmator response is updated from that check before
      any further step.
   3. Full frames (the task setting) on a lattice of working distances from the bottom upward, as far as the balls
      reach (core.run): bottom, one below, two above, more while detail is still getting sharper or a ball is taller.
@@ -15,6 +16,7 @@ Silk paper (S2-c, S2-d) has no substrate and no spheres: there this solver runs 
 import sys
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 HERE = str(Path(__file__).resolve().parent)
@@ -77,13 +79,19 @@ class S2BottomUp:
         stig = np.zeros(2)
         M = np.array(cfg["stig"], float)
         steps = []
+        stig_shift = (0.0, 0.0)
         if params["correct_astigmatism"]:
             n, dz = 11, cfg["sweep"]
             last = None
             for k in range(int(params["max_stig_steps"]) + 1):
                 ep.progress("measuring the astigmatism (%d medium frames)" % n)
                 hh = hb + dz * (np.arange(n) - n // 2)[::-1]
-                v, mid = core.astigmatism([small(h, "1024 * 768") for h in hh], hh)
+                sweep = [small(h, "1024 * 768") for h in hh]
+                v, mid = core.astigmatism(sweep, hh)
+                if k == 0:                                # kept to measure how far the stigmators move the image
+                    j = int(np.argmin(np.abs(hh - mid)))
+                    h_ref, f_ref = float(hh[j]), sweep[j]
+                del sweep
                 steps.append(dict(stig=[float(x) for x in stig], vector_um=[float(x) for x in v], mid_um=float(mid)))
                 if last is not None and np.hypot(*(stig - last[0])) > 0.3:      # update the response from what the step did
                     ds, dv = stig - last[0], v - last[1]
@@ -98,8 +106,12 @@ class S2BottomUp:
                 stig = np.clip(stig - np.linalg.solve(M, v), -50, 50)
                 silk.write(t, "AP_STIG_X", float(stig[0]))
                 silk.write(t, "AP_STIG_Y", float(stig[1]))
+                # a stigmator that is not centred moves the image: same height, before and after, full-frame pixels
+                blur = lambda f: cv2.GaussianBlur(np.asarray(f, np.float32), (0, 0), 1.5)
+                d = core._offset(blur(f_ref), blur(small(h_ref, "1024 * 768")))
+                stig_shift = (2 * d[0], 2 * d[1])
                 n, dz = 9, cfg["sweep"] * 0.6
-            log.update(stig_steps=steps, residual_um=float(np.hypot(*steps[-1]["vector_um"])))
+            log.update(stig_shift_px=[float(x) for x in stig_shift], stig_steps=steps, residual_um=float(np.hypot(*steps[-1]["vector_um"])))
 
         # 3. full frames from the bottom upward
         t.Set("DP_IMAGE_STORE", full)
@@ -124,7 +136,7 @@ class S2BottomUp:
         grid = Grid()
         grid[N]                                                                  # the pixel size comes with a frame
         pix_um = cache[N][2] * 1e-3
-        out = core.run(grid, wd_plan, pix_um, cfg["dof"], start=N, note=ep.progress, F=3)
+        out = core.run(grid, wd_plan, pix_um, cfg["dof"], start=N, note=ep.progress, stig_shift=stig_shift, F=3)
         if order[-1] not in out["used"]:                                         # cannot happen with this rule; be sure
             raise RuntimeError("the last frame grabbed is not part of the stack")
         src = out["src"]
@@ -138,7 +150,7 @@ class S2BottomUp:
             image[m] = cache[int(i)][0][m]
         ep.log("bottom_up", frames_full=len(cache), heights_um=[float(heights[i]) for i in order],
                bottom_um=float(heights[out["bottom"]]), balls=out["n_balls"], large_balls=out["n_big"],
-               top_um=out["top_um"], extra_frames=out["extra_frames"], pixel_um=pix_um,
+               top_um=out["top_um"], shift_px_per_um=out["shift_px_per_um"], shift_px=out["shift_px"], extra_frames=out["extra_frames"], pixel_um=pix_um,
                stig=[silk.read(t, k) for k in ("AP_STIG_X", "AP_STIG_Y")], **log)
         return {"image": image, "focus_wd_mm": wd_read[src], "height_um": out["height_um"].astype(np.float32)}
 
