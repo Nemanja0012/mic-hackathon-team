@@ -3,23 +3,25 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import math
 import json
+import logging
 import uuid
 import zipfile
+import zlib
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import config, files, jobs, maps, pipeline, runs_api
+from . import config, files, frameset, jobs, maps, pipeline, runs_api
+from .frameset import FrameSetError
 from .params import DETECTORS, PARAMS, validate_params
 
-KIND_TO_META = {"s2": "focus_stack", "s3": "tilt_series"}
+log = logging.getLogger("uvicorn.error")
 # Cache policy, in one place (cache_policy below): a reload always shows the latest data.
 #   /assets/*  (client build, file names carry a content hash)  immutable, kept for a year
 #   other /api JSON                                             no-store, never cached
@@ -83,8 +85,15 @@ async def validation_error(_: Request, exc: RequestValidationError):
 
 
 @app.exception_handler(Exception)
-async def unhandled(_: Request, exc: Exception):
-    return JSONResponse({"error": "server error"}, status_code=500)
+async def unhandled(request: Request, exc: Exception):
+    log.error("unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
+    return JSONResponse({"error": f"The server hit an unexpected problem ({type(exc).__name__}). Try again; if it "
+                                  f"keeps happening, the server log has the details."}, status_code=500)
+
+
+def _stem(filename: str | None) -> str | None:
+    name = (filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+    return name.rsplit(".", 1)[0] or None
 
 
 def _submit(request: Request, kind: str, detector: str, params: dict, source: dict, job_id: str) -> str:
@@ -121,7 +130,7 @@ def run_example(name: str, request: Request):
         raise _error(404, f"unknown example: {name}")
     params = validate_params(ex["kind"], {})
     real = pipeline._example_input({"kind": ex["kind"]})   # a real stack: its path and age are part of the id
-    stamp = f"{real}:{(real / 'meta.json').stat().st_mtime}" if real else "mock"
+    stamp = pipeline.example_stamp(real) if real else "mock"
     job_id = jobs.make_id("example", name, json.dumps(params, sort_keys=True), stamp)
     return {"job_id": _submit(request, ex["kind"], "il", params, {"type": "example", "name": name}, job_id)}
 
@@ -152,54 +161,53 @@ async def create_job(request: Request, kind: str = Form(...), file: UploadFile =
             while chunk := await file.read(1024 * 1024):
                 size += len(chunk)
                 if size > limit:
-                    raise _error(400, f"the upload is larger than {config.MAX_UPLOAD_MB} MB")
+                    raise _error(413, f"The zip is larger than the {config.MAX_UPLOAD_MB} MB upload limit. Leave out "
+                                      f"files the reconstruction does not need (truth maps, previews) or use fewer frames.")
                 h.update(chunk)
                 out.write(chunk)
+        if size == 0:
+            raise _error(400, "The uploaded file is empty. Choose the zip again.")
         if not zipfile.is_zipfile(tmp):
-            raise _error(400, "the file is not a zip")
-        with zipfile.ZipFile(tmp) as zf:
-            meta_name = pipeline.find_meta(zf.namelist())
-            if meta_name is None:
-                raise _error(400, "meta.json not found in the zip")
-            try:
-                meta = json.loads(zf.read(meta_name))
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                raise _error(400, "meta.json is not valid JSON")
-            if not isinstance(meta, dict):
-                raise _error(400, "Invalid metadata object")
-            prefix = meta_name[:-len("meta.json")]
-            meta = pipeline.normalize_meta(meta, zf.namelist(), prefix)   # also accepts the challenge export
-            if kind == "s2" and meta.get("kind") == "focus_stack":
-                frames = meta.get("frames")
-                if not isinstance(frames, list) or not frames:
-                    raise _error(400, "A focus stack needs at least one frame")
-                wds = set()
-                for frame in frames:
-                    if not isinstance(frame, dict):
-                        raise _error(400, "Invalid frame entry")
-                    name = frame.get("file")
-                    if (not isinstance(name, str) or not name or ":" in name or "\\" in name
-                            or name.startswith("/") or ".." in name.split("/") or prefix + name not in zf.NameToInfo):
-                        raise _error(400, "Missing or invalid frame path")
-                    wd = frame.get("wd_mm")
-                    if type(wd) not in (int, float) or not math.isfinite(wd) or wd <= 0:
-                        raise _error(400, "Invalid working distance")
-                    wds.add(wd)
-                if len(frames) > 1 and len(wds) < 2:
-                    raise _error(400, "Use at least two different working distances")
-        if meta.get("kind") != KIND_TO_META[kind]:
-            raise _error(400, f"meta.json kind is '{meta.get('kind')}', but {kind} needs '{KIND_TO_META[kind]}'")
-        if not meta.get("frames"):
-            raise _error(400, "meta.json lists no frames")
+            raise _error(400, f"'{file.filename}' is not a zip archive. Zip the folder that holds the frames and "
+                              f"their metadata file, and upload the .zip.")
+        try:
+            with zipfile.ZipFile(tmp) as zf:
+                pipeline.check_zip(zf)
+                meta = frameset.from_zip(zf, kind)   # the metadata file is found by its content, any name
+                frameset.check(meta, kind, [i.filename for i in zf.infolist() if not i.is_dir()])
+        except FrameSetError as e:
+            raise _error(400, str(e))
+        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, zlib.error):
+            raise _error(400, "The zip is damaged or uses a compression this server cannot read. Create it again "
+                              "as a normal .zip and upload it once more.")
 
         job_id = jobs.make_id("upload", h.hexdigest(), kind, detector, json.dumps(clean, sort_keys=True))
-        state, created = jobs.create(job_id, kind, detector, clean, {"type": "upload", "size": size, "task": meta.get("task"), "label": meta.get("label"), "n_frames": len(meta["frames"])})
+        state, created = jobs.create(job_id, kind, detector, clean, {"type": "upload", "size": size, "task": meta.get("task"), "label": meta.get("label") or _stem(file.filename),
+                                       "n_frames": len(meta["frames"]), "meta_file": meta.get("meta_file")})
         if created:
             tmp.replace(jobs.job_dir(job_id) / "input.zip")
             request.app.state.pool.submit(pipeline.run_job, job_id)
         return {"job_id": job_id}
     finally:
         tmp.unlink(missing_ok=True)
+
+
+@app.post("/api/inspect")
+def inspect(body: dict = Body(...)):
+    """Check a frame set before it is uploaded. The client sends what it read from the zip: the names of all
+    entries and the text of the JSON files. The answer is the metadata the server would use, or a 400 that says
+    what is wrong. One implementation (app/frameset.py) decides for the check and for the upload."""
+    kind, names, texts = body.get("kind"), body.get("names"), body.get("json")
+    if kind not in PARAMS:
+        raise _error(400, "kind must be s2 or s3")
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names) or not isinstance(texts, dict):
+        raise _error(400, "bad request: names must be a list of file names and json an object of file texts")
+    try:
+        meta = frameset.resolve(names, lambda n: texts[n], kind)
+        frameset.check(meta, kind, names)
+    except FrameSetError as e:
+        raise _error(400, str(e))
+    return {"meta": meta}
 
 
 @app.get("/api/jobs")

@@ -74,15 +74,17 @@ function preview(root, data, s2, signal) {
   const sorted = [...new Set(wds)].sort((a,b) => a-b);
   const low = sorted[0], high = sorted.at(-1);
   const steps = sorted.slice(1).map((v,i) => (v - sorted[i]) * 1000);
-  const step = s2 && (Math.max(...steps)-Math.min(...steps) < .001 ? steps[0].toFixed(3) + " µm" : "Variable");
+  const step = s2 && (!steps.length ? "Single frame" : Math.max(...steps)-Math.min(...steps) < .001 ? steps[0].toFixed(3) + " µm" : "Variable");
   const sample = meta.specimen || meta.sample || ({"S2-a":"Tin balls","S2-b":"Tin balls","S2-c":"Silk paper","S2-d":"Silk paper"})[meta.task];
   const unit = (v,u) => v == null ? null : v + " " + u;
   const details = [
     ["Task", meta.task || (s2 ? "S2" : "S3")], ["Sample", sample], ["Detector", meta.detector],
     ["Voltage", unit(meta.kv,"kV")], ["Magnification", meta.mag && Number(meta.mag).toLocaleString("en-US")+"×"],
-    ["Resolution", size.join(" × ")+" px"], ["Pixel size", unit(meta.pixel_nm,"nm")],
+    ["Resolution", size.join(" × ")+" px"], ["Pixel size", meta.pixel_nm == null ? null : Number(Number(meta.pixel_nm).toPrecision(4)) + " nm"],
     ["Aperture", unit(meta.aperture_um,"µm")], ["Frames", n], ...(s2 ? [["WD step",step]] : []),
-    ["Acquisition",unit(meta.instrument_time_s,"s")],
+    ...(s2 ? [] : [["Views", new Set(meta.frames.map(f => f.tilt_deg + "/" + f.rot_deg)).size]]),
+    ["Acquisition", meta.instrument_time_s == null ? null : Number(meta.instrument_time_s).toFixed(1) + " s"],
+    ["Metadata file", meta.meta_file],
   ];
   for (const [key,value] of details) {
     const dt = document.createElement("dt"), dd = document.createElement("dd");
@@ -99,7 +101,7 @@ function preview(root, data, s2, signal) {
     wds.forEach((value,i) => {
       const dot = document.createElement("button");
       dot.type = "button";
-      dot.style.left = (value-low)/(high-low)*100 + "%";
+      dot.style.left = (high > low ? (value-low)/(high-low)*100 : 50) + "%";
       dot.title = "Frame " + (i+1) + " · " + wd(value);
       dot.setAttribute("aria-label", dot.title);
       dot.onclick = () => { stop(); show(i); };
@@ -113,7 +115,7 @@ function preview(root, data, s2, signal) {
     img.src = urls[current];
     img.alt = "SEM frame " + (current+1);
     $("frame-count").textContent = (current+1)+" / "+n;
-    $("frame-wd").textContent = s2 ? wd(wds[current]) : "Tilt " + (meta.frames[current].tilt_deg ?? "—") + "°";
+    $("frame-wd").textContent = s2 ? wd(wds[current]) : "Tilt " + (meta.frames[current].tilt_deg ?? "—") + "° · Rotation " + (meta.frames[current].rot_deg ?? "—") + "°";
     dots.forEach((d,j) => d.setAttribute("aria-pressed", j === current));
   }
   function stop() {
@@ -177,7 +179,7 @@ export function showSettings(app) {
         <div id="wd-line" aria-label="Working distances in millimetres"></div>
       </section>
       <div class="checks">✓ Metadata &nbsp; ✓ All frames &nbsp; ✓ Dimensions &nbsp; ${s2 ? "✓ Working distances" : "✓ Tilt series"} &nbsp; ✓ Task match</div>
-      <div class="outputs"><b>Outputs</b> ${s2 ? "Merged image (PNG) · Height (µm) and working distance (mm) maps · Numerical downloads (NPY)" : "3D model and preview (PLY) · Synthetic preview only until the S3 solver is available"}</div>
+      <div class="outputs"><b>Outputs</b> ${s2 ? "Merged image (PNG) · Height (µm) and working distance (mm) maps · Numerical downloads (NPY)" : "3D model and preview (PLY), built from the focus stack of the view nearest to zero tilt"}</div>
     </div>
     <p id="run-error" class="error" role="alert"></p>
     <div class="setup-actions"><button type="button" id="back" class="btn">${icons.back} Back</button>
@@ -198,7 +200,6 @@ export function showSettings(app) {
     const read = controls(form, schema.params);
     const detector = String(data.meta.detector || "").toLowerCase();
     const code = ({inlens:"il",il:"il",se2:"se",se:"se",both:"both"})[detector];
-    if (s2 && detector && !code) throw Error("Unsupported detector: " + data.meta.detector);
     check.textContent = "✓ Valid frame set";
     check.className = "valid";
     $("setup-content").hidden = false;
@@ -223,7 +224,7 @@ export function showSettings(app) {
   }).catch(error => {
     if (signal.aborted) return;
     $("run").disabled = true;
-    check.textContent = "Check required";
+    check.textContent = "This frame set cannot be used yet";
     $("run-error").textContent = error.message;
   });
   return () => controller.abort();
