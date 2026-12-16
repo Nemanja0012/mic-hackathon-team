@@ -26,7 +26,8 @@ export function showViewer(box, urlFor, files) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   stage.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xf0f0f0);
+  const BG = { light: new THREE.Color(0xf0f0f0), dark: new THREE.Color(0x0b111b) };  // follows the theme switch
+  scene.background = BG.light;
   const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1e6);
   camera.up.set(0, 0, 1);
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -122,6 +123,8 @@ export function showViewer(box, urlFor, files) {
   function animate() {
     if (disposed) return;
     requestAnimationFrame(animate);
+    const want = document.documentElement.dataset.theme === "dark" ? BG.dark : BG.light;
+    if (scene.background !== want) scene.background = want;
     light.position.copy(camera.position);
     controls.update();
     renderer.render(scene, camera);

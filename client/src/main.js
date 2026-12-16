@@ -55,5 +55,24 @@ brand.querySelector("a").addEventListener("click", (e) => {
   if (here === "/") { e.preventDefault(); route(); }
 });
 window.addEventListener("hashchange", route);
+// Light / dark switch. The choice is saved in this browser; the first visit follows the system setting (index.html).
+const themeBtn = document.createElement("button");
+themeBtn.type = "button";
+themeBtn.className = "theme-toggle";
+document.querySelector("header").appendChild(themeBtn);
+function paintThemeButton() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  themeBtn.innerHTML = dark ? `${icons.sun} Light` : `${icons.moon} Dark`;
+  themeBtn.title = dark ? "Switch to the light theme" : "Switch to the dark theme";
+  themeBtn.setAttribute("aria-pressed", String(dark));
+}
+themeBtn.addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("theme", next); } catch (e) { /* private mode: the choice just is not saved */ }
+  paintThemeButton();
+});
+paintThemeButton();
+
 checkServer();
 route();
