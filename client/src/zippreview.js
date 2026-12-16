@@ -2,6 +2,7 @@
 // The zip is read in the browser: only its table of contents and the thumbnails that scroll into view are read,
 // so a zip of many large frames does not have to be loaded whole. No dependency: plain zip parsing plus the
 // browser's own DecompressionStream for deflate.
+import { matchFrames, wdMm, frameDocs } from "./framematch.js";
 const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", bmp: "image/bmp" };
 const extOf = (name) => (name.match(/\.([A-Za-z0-9]+)$/) || [])[1]?.toLowerCase() || "";
 
@@ -49,53 +50,7 @@ export async function listZip(file) {
   return { images, other, hasMeta, jsons };
 }
 
-/** The metadata file: the first JSON in the zip that has a "frames" list of {file, ...}. Returns {path, meta} or null.
- *  The server finds it the same way (by content, any name, any folder). */
-async function readMeta(file, jsons) {
-  for (const entry of jsons) {
-    try {
-      const meta = JSON.parse((await (await imageBlob(file, entry)).text()).replace(/^﻿/, ""));
-      if (meta && Array.isArray(meta.frames) && meta.frames.some((f) => f && typeof f.file === "string")) return { path: entry.name, meta };
-    } catch { /* not JSON, or not the metadata file */ }
-  }
-  return null;
-}
-
-const num = (v) => String(+Number(v).toFixed(5));
-
-/** What meta.json says about one frame, as text: the working distance (S2) or tilt and rotation (S3). */
-function detailOf(f, tilt) {
-  const parts = [];
-  if (tilt) {
-    if (f.tilt_deg != null) parts.push("tilt " + num(f.tilt_deg) + "°");
-    if (f.rot_deg != null) parts.push("rot " + num(f.rot_deg) + "°");
-  }
-  if (f.wd_mm != null) parts.push("WD " + num(f.wd_mm) + " mm");
-  return parts.join(" · ");
-}
-
-/**
- * Ties the images to the frames of meta.json. Images come back in the file's frame order, then any image the file does
- * not list. info maps an image name to {n, detail}; missing lists frames the file names but the zip does not hold.
- */
-function linkImages(images, found) {
-  const info = new Map(), missing = [], ordered = [];
-  const dir = found.path.includes("/") ? found.path.slice(0, found.path.lastIndexOf("/") + 1) : "";
-  const byName = new Map(images.map((e) => [e.name, e]));
-  const tilt = found.meta.kind === "tilt_series";
-  found.meta.frames.forEach((f, k) => {
-    if (!f || typeof f.file !== "string") return;
-    const e = byName.get(f.file) || byName.get(dir + f.file);
-    if (!e) { missing.push(f.file); return; }
-    if (info.has(e.name)) return;                         // the same image listed twice: keep the first
-    info.set(e.name, { n: k + 1, detail: detailOf(f, tilt) });
-    ordered.push(e);
-  });
-  const extra = images.filter((e) => !info.has(e.name));
-  return { images: [...ordered, ...extra], info, missing, extra: extra.length, tilt };
-}
-
-/** Returns a Blob of one image in the zip. */
+/** Returns a Blob of one entry in the zip (an image, or a JSON file). */
 export async function imageBlob(file, entry) {
   const head = new DataView(await file.slice(entry.offset, entry.offset + 30).arrayBuffer());
   if (head.getUint32(0, true) !== 0x04034b50) throw new Error("damaged zip entry");
@@ -107,6 +62,48 @@ export async function imageBlob(file, entry) {
   return new Blob([out], { type: MIME[extOf(entry.name)] });
 }
 
+/** Every small JSON file in the zip, parsed: { entry name: document }. Files that are not valid JSON are left out. */
+async function readDocs(file, jsons) {
+  const docs = {};
+  for (const entry of jsons) {
+    try { docs[entry.name] = JSON.parse((await (await imageBlob(file, entry)).text()).replace(/^\uFEFF/, "")); } catch { /* not JSON */ }
+  }
+  return docs;
+}
+
+const num = (v) => String(+Number(v).toFixed(5));
+
+/** What meta.json says about one frame, as text: the working distance (S2) or tilt and rotation (S3). */
+function detailOf(f, tilt, file) {
+  const parts = [];
+  if (tilt) {
+    if (f.tilt_deg != null) parts.push("tilt " + num(f.tilt_deg) + "°");
+    if (f.rot_deg != null) parts.push("rot " + num(f.rot_deg) + "°");
+  }
+  const wd = wdMm(f, file);
+  if (wd != null) parts.push("WD " + num(wd) + " mm");
+  return parts.join(" · ");
+}
+
+/**
+ * Ties the images to the frames of the metadata (matched as the server matches them, see framematch.js). Images come back in
+ * the file's frame order, then any image the file does not list. info maps an image name to {n, detail}; missing lists the
+ * frames that have no image; error is the server's complaint when frames without file names cannot be matched.
+ */
+function linkImages(images, found, match) {
+  const info = new Map(), missing = [], ordered = [];
+  const byName = new Map(images.map((e) => [e.name, e]));
+  const tilt = found.meta.kind === "tilt_series";
+  for (const r of match.rows) {
+    const e = r.file && byName.get(r.file);
+    if (!e) { missing.push(r.unnamed ? "frame " + (r.k + 1) : r.file); continue; }
+    if (info.has(e.name)) continue;                       // the same image listed twice: keep the first
+    info.set(e.name, { n: r.k + 1, detail: detailOf(r.frame, tilt, r.file) });
+    ordered.push(e);
+  }
+  const extra = images.filter((e) => !info.has(e.name));
+  return { images: [...ordered, ...extra], info, missing, extra: extra.length, tilt, error: match.error };
+}
 /**
  * Renders the preview into `box` for `file`. Returns a function that frees the picture URLs (call it when the
  * file changes or the screen is left).
@@ -128,9 +125,18 @@ export function showZipPreview(box, file, sel = { excluded: new Set(), onChange(
       return;
     }
     // Tie the images to meta.json: frame order, the working distance or tilt of each frame, and a check that they agree.
-    const metaFile = await readMeta(file, jsons);
+    const docs = await readDocs(file, jsons);
     if (!alive) return;
-    const link = metaFile ? linkImages(found, metaFile) : null;
+    // The first metadata file whose frames can all be matched (as the server picks it), else the first one with its problem.
+    const names = [...found, ...jsons].map((e) => e.name);
+    let metaFile = null, match = null, firstBad = null;
+    for (const cand of frameDocs(docs)) {
+      const m = matchFrames(cand.meta.frames, cand.path, names);
+      if (!m.error) { metaFile = cand; match = m; break; }
+      firstBad = firstBad || { cand, m };
+    }
+    if (!metaFile && firstBad) { metaFile = firstBad.cand; match = firstBad.m; }
+    const link = metaFile ? linkImages(found, metaFile, match) : null;
     const images = link ? link.images : found;
     const meta = metaFile ? metaFile.meta : null;
     const mb = images.reduce((s, e) => s + e.size, 0) / 1048576;
@@ -177,10 +183,11 @@ export function showZipPreview(box, file, sel = { excluded: new Set(), onChange(
         : "No metadata file found. The server needs a JSON file that lists the frames."]);
       else {
         const listed = images.length - link.extra;
-        if (link.missing.length) rows.push(["bad", plural(link.missing.length, "frame is", "frames are") + " listed in the metadata but not in the zip: "
+        if (link.error) rows.push(["bad", link.error]);
+        else if (link.missing.length) rows.push(["bad", plural(link.missing.length, "frame is", "frames are") + " listed in the metadata but not in the zip: "
           + link.missing.slice(0, 4).join(", ") + (link.missing.length > 4 ? ", …" : "") + "."]);
         if (link.extra) rows.push(["warn", plural(link.extra, "image is", "images are") + " in the zip but not listed in the metadata (marked “not listed”). They are ignored."]);
-        if (!link.missing.length && !link.extra) rows.push(["ok", "✓ All " + plural(listed, "image matches", "images match") + " the frames listed in the metadata."]);
+        if (!link.error && !link.missing.length && !link.extra) rows.push(["ok", "✓ All " + plural(listed, "image matches", "images match") + " the frames listed in the metadata."]);
         if (badSize.size) rows.push(["bad", plural(badSize.size, "image has", "images have") + " a different size than the metadata says (" + msize.join(" × ") + " px)."]);
       }
       const check = box.querySelector("#zip-check");
