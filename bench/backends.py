@@ -31,9 +31,10 @@ def default() -> str:
     return b if b in BACKENDS else EDMORE
 
 
-def status(backend: str | None = None, timeout: float = 4.0) -> dict:
+def status(backend: str | None = None, timeout: float = 20.0) -> dict:
     """Is the microscope there? Never raises: {"backend", "label", "ok", "error", ...}. On the twin this opens a
-    connection and asks for the instrument state (no instrument time, nothing moves)."""
+    connection and asks for the instrument state (no instrument time, nothing moves). The first answer after a twin
+    starts took 14 s on the team server (it compiles its column model), hence the long timeout."""
     backend = backend or default()
     out = {"backend": backend, "label": LABELS.get(backend, backend), "ok": False, "error": None}
     if backend == HARNESS:
