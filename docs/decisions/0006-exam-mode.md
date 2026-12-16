@@ -94,8 +94,12 @@ Per seed, S2-a on the twin: 0.155, 0.009, 0.019, 0.143, 0.008, 0.065, 0.005, 0.1
 
 - **The twin does not start at the 20 um aperture.** In our runs it started at 7 um, and S2 scores 0 below 20 um.
   The harness starts at 20 um, and none of our solvers set the aperture, so every S2 result of the current solver
-  would have scored 0 in the final evaluation. `solution.py` now sets the 20 um aperture first (the organisers'
-  template does the same). Acquisition owners: `acquisition/stacks.py` should set it too.
+  would have scored 0 in the final evaluation. `solution.py` now enforces the rule in code, not by convention:
+  before the solver it puts the 20 um aperture in if the current one is smaller; during the solve `session.twin`
+  refuses any `DP_APERTURE` / `AP_APERTURESIZE` setting below 20 um before it reaches the microscope; after the solve
+  it checks the aperture again and restores 20 um if needed. The proxy mode has the same rule since Nemanja's twin
+  backend in main (an S2 run cannot use or end on an aperture below 20 um). S3 is not affected (its solver uses 60 um
+  on purpose). A real episode with the guard (S2-a seed 800) scored 0.1560, as without it.
 - **The twin's starting focus is off by N(0, 4 um) per seed** (`mlm3.sem.api.Session`, as the harness's hidden
   offset). Anything that assumes the starting WD is the stub surface (fixed stack ranges, a known substrate height)
   carries that error.
