@@ -1,6 +1,4 @@
-import { showRecent } from "./recent.js";
-// Start screen: S2/S3 tabs, a zip upload area, and the built-in examples.
-import { listExamples, runExample } from "./api.js";
+// Start screen: S2/S3 tabs and a zip upload area with a picture preview.
 import { pending } from "./state.js";
 import { icons } from "./icons.js";
 import { showZipPreview } from "./zippreview.js";
@@ -10,14 +8,13 @@ export function showStart(app) {
   app.innerHTML = `
     <div>
       <h2 class="page-title">Start a reconstruction</h2>
-      <p class="page-sub">Choose the task, then upload a frame set or run a built-in example.</p>
+      <p class="page-sub">Choose the task, then upload a frame set.</p>
     </div>
     <div class="tabs">
       <button id="tab-s2">${icons.stack} S2 focus stack</button>
       <button id="tab-s3">${icons.cube} S3 tilt series</button>
     </div>
-    <div class="grid-2">
-      <div class="box">
+    <div class="box">
         <h2>${icons.upload} Upload a frame set</h2>
         <div class="dropzone" id="drop">${icons.upload}Drop a .zip here or click to choose one</div>
         <input type="file" id="file" accept=".zip" hidden />
@@ -31,20 +28,9 @@ export function showStart(app) {
           <span class="grow"></span>
           <button id="connect-sem" class="btn" title="Record the frames on the GeminiSEM twin instead of uploading them">${icons.play} Connect to GeminiSEM</button>
         </div>
-      </div>
-      <div class="box">
-        <h2>${icons.flask} Built-in examples</h2>
-        <div id="examples">loading...</div>
-        <p id="example-error" class="error"></p>
-      </div>
-    </div>
-    <section class="box recent-results">
-      <h2>${icons.stack} Recent results <a href="#/run">All bench runs ${icons.next}</a></h2>
-      <div id="recent-results" aria-live="polite">Loading results…</div>
-    </section>`;
+    </div>`;
 
   const $ = (id) => document.getElementById(id);
-  showRecent($("recent-results"));
   const drop = $("drop");
   const input = $("file");
 
@@ -74,7 +60,6 @@ export function showStart(app) {
     $("next").disabled = !pending.file || selectedN === 0;
     document.getElementById("step-2").classList.toggle("disabled", !pending.file);
     renderPreview();
-    renderExamples();
   }
 
   $("remove-file").onclick = () => choose(null);
@@ -115,39 +100,6 @@ export function showStart(app) {
     location.hash = "#/settings";
   };
   $("connect-sem").onclick = () => { location.hash = "#/sem/" + pending.kind; };
-
-  let examples = null;
-  function renderExamples() {
-    const box = $("examples");
-    if (examples === null) return;
-    const mine = examples.filter((e) => e.kind === pending.kind);
-    box.innerHTML = "";
-    if (!mine.length) box.textContent = "No examples for this tab.";
-    for (const ex of mine) {
-      const row = document.createElement("div");
-      row.className = "example";
-      row.innerHTML = `${ex.kind === "s2" ? icons.stack : icons.cube}<span class="grow">${ex.name}</span><button class="btn primary">${icons.play} Run example</button>`;
-      const btn = row.querySelector("button");
-      btn.onclick = async () => {
-        btn.disabled = true;
-        btn.textContent = "Starting...";
-        $("example-error").textContent = "";
-        try {
-          const { job_id } = await runExample(ex.name);
-          location.hash = "#/job/" + job_id;
-        } catch (e) {
-          $("example-error").textContent = e.message;
-          btn.disabled = false;
-          btn.innerHTML = icons.play + " Run example";
-        }
-      };
-      box.appendChild(row);
-    }
-  }
-
-  listExamples()
-    .then((r) => { examples = r.examples; renderExamples(); })
-    .catch((e) => { $("examples").textContent = ""; $("example-error").textContent = e.message; });
 
   refresh();
   return () => { if (stopPreview) stopPreview(); };   // frees the picture URLs when the screen is left
