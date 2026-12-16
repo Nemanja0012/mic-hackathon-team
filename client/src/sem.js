@@ -145,9 +145,10 @@ export function showSem(app, stage) {
     preset = presets.find((p) => p.task === task) || null;
     if (!preset) { $("sem-fixed").innerHTML = ""; $("sem-params").textContent = "pick a preset"; refreshRun(); return; }
     // The algorithm list: the preset's own first. Picking another keeps the preset's task and sample.
-    const usable = algorithms.filter((a) => !a.error);
+    const does = (a) => (a.tasks || []).some((t) => preset.task === t || preset.task.startsWith(t + "-"));
+    const usable = algorithms.filter((a) => !a.error && does(a));
     const keep = algo && usable.some((a) => a.name === algo.name) ? algo.name : preset.default_solver;
-    $("sem-algo").innerHTML = usable.map((a) => `<option value="${esc(a.name)}" ${a.name === keep ? "selected" : ""}>${esc(a.name)}${a.name === preset.default_solver ? " (preset default)" : ""}</option>`).join("");
+    $("sem-algo").innerHTML = usable.map((a) => `<option value="${esc(a.name)}" ${a.name === keep ? "selected" : ""}>${esc(a.label || a.name)}${a.name === preset.default_solver ? " (preset default)" : ""}</option>`).join("");
     $("sem-algo").onchange = () => showParams();
     const broken = algorithms.filter((a) => a.error);
     if (broken.length) $("sem-run-error").textContent = "Not loadable: " + broken.map((a) => a.name + " (" + a.error + ")").join("; ");
@@ -156,7 +157,7 @@ export function showSem(app, stage) {
 
   function showParams() {
     algo = algorithms.find((a) => a.name === $("sem-algo").value) || null;
-    if (!algo) { $("sem-params").textContent = "No algorithm is registered for this stage."; preset && refreshRun(); $("sem-run").disabled = true; return; }
+    if (!algo) { $("sem-algo-about").textContent = ""; $("sem-params").textContent = "No algorithm for this task yet."; preset && refreshRun(); $("sem-run").disabled = true; return; }
     $("sem-algo-about").textContent = algo.summary || "No description (add a README.md to solvers/" + algo.name + "/).";
     // this algorithm's defaults, then the preset's values for the parameters it knows
     const known = Object.keys(algo.params);
@@ -172,7 +173,7 @@ export function showSem(app, stage) {
       ${fixed.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>`;
     const note = preset.proposed && algo.name === preset.default_solver ? `<p class="hint">The brief gives no kV, magnification or tilt angles for S3. These are our defaults: change them as needed. Views are tilt:rotation in degrees (tilt −4 to 70).</p>` : "";
     $("sem-params").className = "";
-    $("sem-params").innerHTML = `${note}<table class="runs-table compact"><caption>Editable (${esc(algo.name)})</caption>
+    $("sem-params").innerHTML = `${note}<table class="runs-table compact"><caption>Editable (${esc(algo.label || algo.name)})</caption>
       ${Object.entries(params).map(([k, v]) => paramRow(k, v)).join("") || '<tr><td colspan="2" class="hint">This algorithm has no parameters.</td></tr>'}</table>`;
     refreshRun();
   }

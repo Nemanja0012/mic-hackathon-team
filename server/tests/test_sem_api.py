@@ -72,12 +72,10 @@ def test_busy_and_cancel(client, offline):
 def test_algorithms_can_be_picked(client, offline):
     from app.sem_api import _with_params, load_presets
     s2 = {a["name"]: a for a in client.get("/api/sem/algorithms?stage=s2").json()["algorithms"]}
-    assert {"s2_subframe_fit", "s2_stack_baseline"} <= set(s2) and not any(n.startswith("s3") for n in s2)
-    assert s2["s2_subframe_fit"]["default"] is True and s2["s2_stack_baseline"]["default"] is False
-    assert s2["s2_bottom_up"]["default"] is True                 # tin balls (S2-a, S2-b); silk paper keeps the stack method
+    assert list(s2) == ["petar_notechnicalskill"] and s2["petar_notechnicalskill"]["default"] is True      # "offered"
     presets = load_presets()["s2"]
-    assert [presets[t]["solver"] for t in ("S2-a", "S2-b", "S2-c", "S2-d")] == ["s2_bottom_up"] * 2 + ["s2_subframe_fit"] * 2
-    assert s2["s2_subframe_fit"]["summary"] and "step_factor" in s2["s2_stack_baseline"]["params"]
+    assert [presets[t]["solver"] for t in ("S2-a", "S2-b", "S2-c", "S2-d")] == ["petar_notechnicalskill"] * 2 + ["s2_subframe_fit"] * 2
+    assert s2["petar_notechnicalskill"]["summary"] and "step_um" in s2["petar_notechnicalskill"]["params"]
     s3 = {a["name"] for a in client.get("/api/sem/algorithms?stage=s3").json()["algorithms"]}
     assert s3 == {"s3_tilt_series", "s3_topview_baseline"}
     assert client.get("/api/sem/algorithms?stage=x").status_code == 400

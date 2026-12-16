@@ -81,5 +81,5 @@ def describe(name: str) -> dict:
     if readme.is_file():
         paras = [p.strip() for p in readme.read_text(encoding="utf-8").split("\n\n")]
         summary = next((p for p in paras if p and not p.startswith("#")), "")
-    return {"name": name, "tasks": list(getattr(s, "tasks", ())), "params": dict(getattr(s, "params", {}) or {}),
+    return {"name": name, "label": getattr(s, "label", name), "tasks": list(getattr(s, "tasks", ())), "params": dict(getattr(s, "params", {}) or {}),
             "summary": summary}

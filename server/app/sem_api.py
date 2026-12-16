@@ -55,13 +55,16 @@ def _with_params(task: str, preset: dict, solver_name: str | None = None, extra:
 @router.get("/api/sem/algorithms")
 def algorithms(stage: str):
     """Every registered algorithm for the stage: a folder solvers/<name>/ with solver.py. Adding a folder there is
-    all it takes to make an algorithm selectable; nothing else can be run."""
+    all it takes to make an algorithm selectable, unless presets.json limits the stage with "offered"."""
     if stage not in STAGES:
         raise _err(400, "stage must be s2 or s3")
     registry, _, _ = runs_api._bench()
     defaults = {p["solver"] for p in load_presets()[stage].values()}
+    offered = json.loads(PRESETS_FILE.read_text(encoding="utf-8")).get("offered", {}).get(stage)
     out = []
     for name in registry.names():
+        if offered is not None and name not in offered:
+            continue
         try:
             d = registry.describe(name)
         except Exception as e:                                  # noqa: BLE001 - one broken algorithm must not hide the rest
