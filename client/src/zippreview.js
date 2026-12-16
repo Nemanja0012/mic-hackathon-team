@@ -61,7 +61,7 @@ export async function imageBlob(file, entry) {
  * Renders the preview into `box` for `file`. Returns a function that frees the picture URLs (call it when the
  * file changes or the screen is left).
  */
-export function showZipPreview(box, file) {
+export function showZipPreview(box, file, sel = { excluded: new Set(), onChange() {} }) {
   let alive = true;
   const urls = new Map(); // index -> object URL
   box.innerHTML = `<p class="hint">Reading the zip...</p>`;
@@ -82,10 +82,30 @@ export function showZipPreview(box, file) {
       <div class="zip-head">
         <strong>Preview</strong>
         <span class="hint">${images.length} image${images.length === 1 ? "" : "s"}, ${mb.toFixed(1)} MB unpacked${hasMeta ? ", has a metadata file" : ", no metadata file found"}</span>
+        <span class="zip-count" id="zip-count" role="status"></span>
+        <button type="button" class="btn small" id="zip-all">Select all</button>
+        <button type="button" class="btn small" id="zip-none">Select none</button>
       </div>
       <div class="zip-grid"></div>
-      <p class="hint">Click an image to enlarge it. Left and right arrow keys step through them.</p>`;
+      <p class="hint">Tick the frames to use. Unticked frames are left out of the reconstruction and are not uploaded. Click an image to enlarge it; left and right arrow keys step through, Space ticks or unticks.</p>`;
     const grid = box.querySelector(".zip-grid");
+    const figs = [];
+    // Switches one image on or off and updates the counter. Nothing is uploaded here.
+    function setOn(i, on) {
+      if (on) sel.excluded.delete(images[i].name); else sel.excluded.add(images[i].name);
+      figs[i].classList.toggle("off", !on);
+      figs[i].querySelector("input").checked = on;
+      paintCount();
+    }
+    const isOn = (i) => !sel.excluded.has(images[i].name);
+    function paintCount() {
+      const n = images.filter((e) => !sel.excluded.has(e.name)).length;
+      box.querySelector("#zip-count").textContent = n + " of " + images.length + " selected";
+      box.querySelector("#zip-count").classList.toggle("none", n === 0);
+      sel.onChange(n, images.length);
+    }
+    box.querySelector("#zip-all").onclick = () => images.forEach((_, i) => setOn(i, true));
+    box.querySelector("#zip-none").onclick = () => images.forEach((_, i) => setOn(i, false));
 
     const io = new IntersectionObserver((hits) => {
       for (const h of hits) {
@@ -102,13 +122,24 @@ export function showZipPreview(box, file) {
       fig.className = "zip-thumb";
       fig.dataset.i = i;
       fig.tabIndex = 0;
-      fig.innerHTML = `<img alt="${e.name.replace(/"/g, "&quot;")}" /><figcaption></figcaption>`;
+      fig.innerHTML = `<label class="zip-pick" title="Use this frame"><input type="checkbox" aria-label="Use this frame" /></label><img alt="${e.name.replace(/"/g, "&quot;")}" /><figcaption></figcaption>`;
       fig.querySelector("figcaption").textContent = e.name.split("/").pop();
+      const cb = fig.querySelector("input");
+      cb.checked = !sel.excluded.has(e.name);
+      fig.classList.toggle("off", !cb.checked);
+      cb.onchange = () => setOn(i, cb.checked);
+      fig.querySelector(".zip-pick").onclick = (ev) => ev.stopPropagation();
       fig.onclick = () => openLightbox(i);
-      fig.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openLightbox(i); } };
+      fig.onkeydown = (ev) => {
+        if (ev.target !== fig) return;
+        if (ev.key === "Enter") { ev.preventDefault(); openLightbox(i); }
+        else if (ev.key === " ") { ev.preventDefault(); setOn(i, !isOn(i)); }
+      };
+      figs.push(fig);
       grid.appendChild(fig);
       io.observe(fig);
     });
+    paintCount();
 
     let box2 = null;
     function openLightbox(start) {
@@ -122,11 +153,20 @@ export function showZipPreview(box, file) {
         <button type="button" class="lb-nav lb-prev" aria-label="Previous image">&#8249;</button>
         <img alt="" />
         <button type="button" class="lb-nav lb-next" aria-label="Next image">&#8250;</button>
+        <button type="button" class="lb-use" aria-pressed="true"></button>
         <div class="lb-caption"></div>`;
       document.body.appendChild(box2);
       const img = box2.querySelector("img");
       const cap = box2.querySelector(".lb-caption");
+      const use = box2.querySelector(".lb-use");
+      const paintUse = () => {
+        use.textContent = isOn(i) ? "Used (Space to leave out)" : "Left out (Space to use)";
+        use.setAttribute("aria-pressed", String(isOn(i)));
+        use.classList.toggle("off", !isOn(i));
+      };
+      use.onclick = () => { setOn(i, !isOn(i)); paintUse(); };
       async function show() {
+        paintUse();
         cap.textContent = `${i + 1} of ${images.length}: ${images[i].name}`;
         try { img.src = await urlOf(images, i); } catch (e) { cap.textContent += " (cannot be shown)"; }
       }
@@ -136,6 +176,7 @@ export function showZipPreview(box, file) {
         if (ev.key === "Escape") close();
         else if (ev.key === "ArrowLeft") step(-1);
         else if (ev.key === "ArrowRight") step(1);
+        else if (ev.key === " ") { ev.preventDefault(); use.click(); }
       }
       document.addEventListener("keydown", onKey);
       box2.onclick = (ev) => { if (ev.target === box2) close(); };

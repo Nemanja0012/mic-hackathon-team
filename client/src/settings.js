@@ -2,6 +2,7 @@ import { getParams, createJob } from "./api.js";
 import { pending } from "./state.js";
 import { icons } from "./icons.js";
 import { inspectStack } from "./inspect-stack.js";
+import { buildSubset } from "./subset.js";
 import "./settings.css";
 
 const help = {
@@ -146,7 +147,9 @@ function preview(root, data, s2, signal) {
 }
 
 export function showSettings(app) {
-  const {kind,file} = pending;
+  const {kind} = pending;
+  // The zip with the switched-off frames left out (made on the upload step), or the zip as chosen.
+  let file = pending.sendFile || pending.file;
   if (!file) { location.hash = "#/"; return; }
   const s2 = kind === "s2";
   const controller = new AbortController();
@@ -188,12 +191,20 @@ export function showSettings(app) {
   </form>`;
   const form = app.querySelector("form");
   const $ = id => form.querySelector("#"+id);
-  $("set-name").textContent = file.name + " · " + (file.size/1048576).toFixed(1) + " MB";
+  const showName = () => {
+    const left = pending.sendFile ? pending.excluded.size : 0;
+    $("set-name").textContent = file.name + " · " + (file.size/1048576).toFixed(1) + " MB" + (left ? " · " + left + " frame" + (left === 1 ? "" : "s") + " left out" : "");
+  };
+  showName();
   $("back").onclick = () => { location.hash = "#/"; };
   const check = $("check-state");
-  Promise.all([getParams(kind), inspectStack(file, kind, signal, (i,n) => {
+  // Frames were switched off after the last "Next" (or the top-bar link was used): make the trimmed zip now.
+  const prepare = pending.excluded.size && !pending.sendFile
+    ? (check.textContent = "Leaving out the unticked frames…", buildSubset(pending.file, pending.excluded).then(f => { pending.sendFile = file = f; showName(); }))
+    : Promise.resolve();
+  prepare.then(() => Promise.all([getParams(kind), inspectStack(file, kind, signal, (i,n) => {
     check.textContent = "Checking frame "+i+" / "+n;
-  })]).then(([schema, data]) => {
+  })])).then(([schema, data]) => {
     if (signal.aborted) return;
     if (s2 && !schema.params.dog_sigma_px) throw Error("This server needs the updated S2 settings API.");
     preview(form, data, s2, signal);

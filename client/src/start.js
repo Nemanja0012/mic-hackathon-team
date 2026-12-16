@@ -4,6 +4,7 @@ import { listExamples, runExample } from "./api.js";
 import { pending } from "./state.js";
 import { icons } from "./icons.js";
 import { showZipPreview } from "./zippreview.js";
+import { buildSubset } from "./subset.js";
 
 export function showStart(app) {
   app.innerHTML = `
@@ -50,11 +51,16 @@ export function showStart(app) {
   // The picture preview of the chosen zip. Redrawn only when the file itself changes, not on a tab switch.
   let previewOf = null;
   let stopPreview = null;
+  let selectedN = null; // how many frames are ticked in the preview (null until the preview has read the zip)
   function renderPreview() {
     if (previewOf === pending.file) return;
     previewOf = pending.file;
     if (stopPreview) { stopPreview(); stopPreview = null; }
-    if (pending.file) stopPreview = showZipPreview($("zip-preview"), pending.file);
+    selectedN = null;
+    if (pending.file) stopPreview = showZipPreview($("zip-preview"), pending.file, {
+      excluded: pending.excluded,
+      onChange(n) { selectedN = n; pending.sendFile = null; $("next").disabled = !pending.file || n === 0; },
+    });
   }
 
   function refresh() {
@@ -65,7 +71,7 @@ export function showStart(app) {
       : "No file chosen.";
     $("chip").classList.toggle("empty", !pending.file);
     $("remove-file").hidden = !pending.file;
-    $("next").disabled = !pending.file;
+    $("next").disabled = !pending.file || selectedN === 0;
     document.getElementById("step-2").classList.toggle("disabled", !pending.file);
     renderPreview();
     renderExamples();
@@ -80,6 +86,7 @@ export function showStart(app) {
       $("file-info").textContent = "That is not a .zip file.";
       return;
     }
+    if (file !== pending.file) { pending.excluded = new Set(); pending.sendFile = null; }   // a new zip starts with every frame on
     pending.file = file || null;
     refresh();
   }
@@ -95,7 +102,18 @@ export function showStart(app) {
     drop.classList.remove("over");
     choose(e.dataTransfer.files[0]);
   };
-  $("next").onclick = () => { location.hash = "#/settings"; };
+  $("next").onclick = async () => {
+    // With frames switched off, settings and the upload use a copy of the zip that leaves them out.
+    pending.sendFile = null;
+    if (pending.excluded.size) {
+      const btn = $("next");
+      btn.disabled = true;
+      $("file-info").textContent = "Preparing the selected frames…";
+      try { pending.sendFile = await buildSubset(pending.file, pending.excluded); }
+      catch (e) { $("file-info").textContent = "Could not leave out the frames: " + e.message; btn.disabled = false; return; }
+    }
+    location.hash = "#/settings";
+  };
   $("connect-sem").onclick = () => { location.hash = "#/sem/" + pending.kind; };
 
   let examples = null;
