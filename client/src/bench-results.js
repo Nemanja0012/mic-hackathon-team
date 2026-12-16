@@ -1,7 +1,7 @@
-﻿// Result screen for one bench run (docs/decisions/0003, "Result mode"). State comes from the server
+// Result screen for one bench run (docs/decisions/0003, "Result mode"). State comes from the server
 // (GET /api/runs/{id}) and the URL, so any tab can show the same run. Returns a dispose function.
 import { getRun, runFileUrl, cancelRun } from "./bench-api.js";
-import { showViewer } from "./viewer.js";
+import { showS3Result } from "./s3result.js";
 import { icons } from "./icons.js";
 import { labelOf } from "./units.js";
 import { when } from "./time.js";
@@ -63,8 +63,9 @@ export function showBenchResults(app, runId) {
 
   $("new").onclick = () => { location.hash = "#/run"; };
 
-  // Report and export. `finished` is set once the run is done (see render below).
+  // The PDF report, made only when its button is clicked. `finished` is set once the run is done (see render below).
   let finished = null;
+  let s3 = null;       // the S3 result panel (3D model and depth map), when this run is an S3 one
   async function reportPdf() {
     const { run, files } = finished;
     const images = [];
@@ -76,6 +77,9 @@ export function showBenchResults(app, runId) {
         { title: "Working distance map", url: `/api/runs/${encodeURIComponent(runId)}/wd_preview.png?colours=2`, scale });
       if (files.includes("diagnostics/height_error.png"))
         images.push({ title: "Height error (practice seeds)", url: runFileUrl(runId, "diagnostics/height_error.png"), scale });
+    } else if (s3) {
+      const d = await s3.depth.catch(() => null);
+      if (d) images.push({ title: "Depth map (top view, colour = height [um])", url: d.dataUrl });
     }
     return buildReportPdf({ title: "Quality report", runId, groups: summaryGroups(run), images });
   }
@@ -176,7 +180,8 @@ export function showBenchResults(app, runId) {
       return () => { if (stopFrames) stopFrames(); };
     }
     box.innerHTML = `<div id="viewer-box"></div>`;
-    return showViewer($("viewer-box"), (name) => runFileUrl(runId, name), files);
+    s3 = showS3Result($("viewer-box"), (name) => runFileUrl(runId, name), files, runId);   // 3D model and depth map
+    return s3.dispose;
   }
 
   poll();
