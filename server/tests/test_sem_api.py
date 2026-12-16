@@ -67,3 +67,25 @@ def test_busy_and_cancel(client, offline):
     done = make_run(offline, task="S2-b")
     assert client.post(f"/api/runs/{done}/cancel").status_code == 409
     assert client.post("/api/runs/nope/cancel").status_code == 404
+
+
+def test_algorithms_can_be_picked(client, offline):
+    from app.sem_api import _with_params, load_presets
+    s2 = {a["name"]: a for a in client.get("/api/sem/algorithms?stage=s2").json()["algorithms"]}
+    assert {"s2_subframe_fit", "s2_stack_baseline"} <= set(s2) and not any(n.startswith("s3") for n in s2)
+    assert s2["s2_subframe_fit"]["default"] is True and s2["s2_stack_baseline"]["default"] is False
+    assert s2["s2_subframe_fit"]["summary"] and "step_factor" in s2["s2_stack_baseline"]["params"]
+    s3 = {a["name"] for a in client.get("/api/sem/algorithms?stage=s3").json()["algorithms"]}
+    assert s3 == {"s3_tilt_series", "s3_topview_baseline"}
+    assert client.get("/api/sem/algorithms?stage=x").status_code == 400
+    # another algorithm on a preset: its own defaults, the preset's values only where it knows the name
+    p = load_presets()
+    full = _with_params("S3-b", p["s3"]["S3-b"], "s3_topview_baseline", {"n_frames": 5})
+    assert full["solver"] == "s3_topview_baseline" and full["default_solver"] == "s3_tilt_series"
+    assert full["params"]["relief_um"] == 10.0 and full["params"]["n_frames"] == 5 and "views" not in full["params"]
+    with pytest.raises(ValueError, match="does not do task"):
+        _with_params("S2-a", p["s2"]["S2-a"], "s3_tilt_series")
+    with pytest.raises(ValueError, match="unknown solver"):
+        _with_params("S2-a", p["s2"]["S2-a"], "nope")
+    with pytest.raises(ValueError, match="unknown parameter"):
+        _with_params("S2-a", p["s2"]["S2-a"], "s2_stack_baseline", {"window_px": 3})

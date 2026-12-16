@@ -40,5 +40,6 @@ const post = (path, body) => request(path, { method: "POST", headers: { "Content
 export const semStatus = () => request("/api/sem/status");
 export const semSamples = (stage) => request("/api/sem/samples?stage=" + stage).then((r) => r.samples);
 export const semPresets = (stage) => request("/api/sem/presets?stage=" + stage).then((r) => r.presets);
-export const semAcquire = (task, seed, params) => post("/api/sem/acquire", { task, seed, params });
+export const semAlgorithms = (stage) => request("/api/sem/algorithms?stage=" + stage).then((r) => r.algorithms);
+export const semAcquire = (task, seed, params, solver) => post("/api/sem/acquire", { task, seed, params, solver });
 export const cancelRun = (id) => post(`/api/runs/${encodeURIComponent(id)}/cancel`);

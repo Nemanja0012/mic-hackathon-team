@@ -35,11 +35,38 @@ def load_presets() -> dict:
     return {k: v for k, v in json.loads(PRESETS_FILE.read_text(encoding="utf-8")).items() if k in STAGES}
 
 
-def _with_params(task: str, preset: dict) -> dict:
-    """The preset with every parameter the run will use: the solver's defaults, then the preset's own values."""
+def _with_params(task: str, preset: dict, solver_name: str | None = None, extra: dict | None = None) -> dict:
+    """The preset with every parameter the run will use: the defaults of the algorithm (the preset's own, or the
+    one the user picked), then the preset's values that this algorithm knows, then the user's values."""
     registry, _, _ = runs_api._bench()
-    solver = registry.load(preset["solver"])
-    return {**preset, "task": task, "params": registry.merge_params(solver, preset.get("params"))}
+    name = solver_name or preset["solver"]
+    solver = registry.load(name)
+    if not registry.supports(solver, task):
+        raise ValueError("algorithm %s does not do task %s (it does %s)" % (name, task, ", ".join(solver.tasks)))
+    known = dict(getattr(solver, "params", {}) or {})
+    overrides = {k: v for k, v in (preset.get("params") or {}).items() if k in known}
+    return {**preset, "task": task, "solver": name, "default_solver": preset["solver"], "overrides": overrides,
+            "params": registry.merge_params(solver, {**overrides, **(extra or {})})}
+
+
+@router.get("/api/sem/algorithms")
+def algorithms(stage: str):
+    """Every registered algorithm for the stage: a folder solvers/<name>/ with solver.py. Adding a folder there is
+    all it takes to make an algorithm selectable; nothing else can be run."""
+    if stage not in STAGES:
+        raise _err(400, "stage must be s2 or s3")
+    registry, _, _ = runs_api._bench()
+    defaults = {p["solver"] for p in load_presets()[stage].values()}
+    out = []
+    for name in registry.names():
+        try:
+            d = registry.describe(name)
+        except Exception as e:                                  # noqa: BLE001 - one broken algorithm must not hide the rest
+            out.append({"name": name, "error": "%s: %s" % (type(e).__name__, e)})
+            continue
+        if stage.upper() in d["tasks"] or any(str(t).upper().startswith(stage.upper()) for t in d["tasks"]):
+            out.append({**d, "default": name in defaults})
+    return {"algorithms": out}
 
 
 def busy_run() -> dict | None:
@@ -99,6 +126,7 @@ class AcquireRequest(BaseModel):
     task: str
     seed: int = Field(3, ge=0)
     params: dict = {}
+    solver: str | None = None        # the algorithm to run; None: the preset's own
 
 
 @router.post("/api/sem/acquire")
@@ -119,13 +147,13 @@ def acquire(req: AcquireRequest, request: Request):
     if stage == "s2" and float(preset.get("aperture_um", 20)) < 20:
         raise _err(400, "preset %s asks for a %s um aperture: S2 needs 20 um or larger" % (req.task, preset["aperture_um"]))
     try:
-        full = _with_params(req.task, {**preset, "params": {**preset.get("params", {}), **req.params}})
-        if stage == "s3":
+        full = _with_params(req.task, preset, req.solver, req.params)
+        if full["solver"] == "s3_tilt_series":
             from acquisition import run_s3
             run_s3.parse_views(full["params"]["views"])
             if int(full["params"]["n_focus"]) < 3:
                 raise ValueError("n_focus must be at least 3: the height comes from the focus stack of the top view")
-        d = run.prepare_run(preset["solver"], req.task, req.seed, full["params"], backend=st["backend"])
+        d = run.prepare_run(full["solver"], req.task, req.seed, full["params"], backend=st["backend"])
     except ValueError as e:
         raise _err(400, str(e))
     info = run.read_run(d)
