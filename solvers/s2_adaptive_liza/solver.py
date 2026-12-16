@@ -1,12 +1,13 @@
 """S2, Liza's adaptive method (branch liza/s2-adaptive-focus), run on the session the app provides.
 
-adaptive.py, silk_slopes.py and silk_multidetector.py in this folder are her files, unchanged. Her script opens its
-own session on a private twin; this file is the same sequence as her adaptive.run(), on ep.session instead:
+focus.py holds her focus measures, stack planning and reconstruction, and silk_slopes.py her height refinement,
+both unchanged. Her script opens its own session on a private microscope; this file is the same sequence as her
+adaptive.run(), on ep.session instead:
   1. nine InLens scout frames over the nominal relief find where the textured surface is;
   2. tin (S2-a, S2-b): a coordinate search tunes the X and Y stigmators;
   3. a focus stack planned from the scouts, recorded with InLens and SE2;
   4. height from the summed focus curves, refined with the four aBSD segments at two planes.
-Left out, on purpose: her practice-only steps after scoring (reading the truth, saving the reference and reports).
+Left out, on purpose: her practice-only steps after scoring (the reference maps and the reports).
 """
 import sys
 from pathlib import Path
@@ -24,7 +25,7 @@ class S2AdaptiveLiza:
     params = {"tune_stigmators": True}      # tin only (S2-a, S2-b): 12 extra frames
 
     def solve(self, ep, params):
-        import adaptive as A                                    # her module: energy, isotropic, plan, reconstruct
+        import focus as A                                       # her functions: energy, isotropic, plan, reconstruct
         from acquisition import silk, stacks
         from mlm3.sem.api import image_angle_deg
         from silk_slopes import refine
