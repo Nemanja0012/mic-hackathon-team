@@ -45,6 +45,8 @@ export function showStart(app) {
     selectedN = null;
     if (pending.file) stopPreview = showZipPreview($("zip-preview"), pending.file, {
       excluded: pending.excluded,
+      get dropMissing() { return pending.dropMissing; },
+      setDrop(n) { pending.dropMissing = n; pending.sendFile = null; },
       onChange(n) { selectedN = n; pending.sendFile = null; $("next").disabled = !pending.file || n === 0; },
     });
   }
@@ -71,7 +73,7 @@ export function showStart(app) {
       $("file-info").textContent = "That is not a .zip file.";
       return;
     }
-    if (file !== pending.file) { pending.excluded = new Set(); pending.sendFile = null; }   // a new zip starts with every frame on
+    if (file !== pending.file) { pending.excluded = new Set(); pending.dropMissing = 0; pending.sendFile = null; }   // a new zip starts with every frame on
     pending.file = file || null;
     refresh();
   }
@@ -90,11 +92,11 @@ export function showStart(app) {
   $("next").onclick = async () => {
     // With frames switched off, settings and the upload use a copy of the zip that leaves them out.
     pending.sendFile = null;
-    if (pending.excluded.size) {
+    if (pending.excluded.size || pending.dropMissing) {
       const btn = $("next");
       btn.disabled = true;
       $("file-info").textContent = "Preparing the selected frames…";
-      try { pending.sendFile = await buildSubset(pending.file, pending.excluded); }
+      try { pending.sendFile = await buildSubset(pending.file, pending.excluded, pending.dropMissing > 0); }
       catch (e) { $("file-info").textContent = "Could not leave out the frames: " + e.message; btn.disabled = false; return; }
     }
     location.hash = "#/settings";

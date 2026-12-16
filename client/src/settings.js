@@ -201,15 +201,15 @@ export function showSettings(app) {
   const form = app.querySelector("form");
   const $ = id => form.querySelector("#"+id);
   const showName = () => {
-    const left = pending.sendFile ? pending.excluded.size : 0;
+    const left = pending.sendFile ? pending.excluded.size + pending.dropMissing : 0;
     $("set-name").textContent = file.name + " · " + (file.size/1048576).toFixed(1) + " MB" + (left ? " · " + left + " frame" + (left === 1 ? "" : "s") + " left out" : "");
   };
   showName();
   $("back").onclick = () => { location.hash = "#/"; };
   const check = $("check-state");
   // Frames were switched off after the last "Next" (or the top-bar link was used): make the trimmed zip now.
-  const prepare = pending.excluded.size && !pending.sendFile
-    ? (check.textContent = "Leaving out the unticked frames…", buildSubset(pending.file, pending.excluded).then(f => { pending.sendFile = file = f; showName(); }))
+  const prepare = (pending.excluded.size || pending.dropMissing) && !pending.sendFile
+    ? (check.textContent = "Leaving out the unticked frames…", buildSubset(pending.file, pending.excluded, pending.dropMissing > 0).then(f => { pending.sendFile = file = f; showName(); }))
     : Promise.resolve();
   prepare.then(() => Promise.all([getParams(kind), inspectStack(file, kind, signal, (i,n) => {
     check.textContent = "Checking frame "+i+" / "+n;

@@ -183,11 +183,13 @@ export function showZipPreview(box, file, sel = { excluded: new Set(), onChange(
         : "No metadata file found. The server needs a JSON file that lists the frames."]);
       else {
         const listed = images.length - link.extra;
-        if (link.error) rows.push(["bad", link.error]);
+        const dropped = !!(sel && sel.dropMissing > 0 && link.missing.length);
+        if (dropped) rows.push(["ok", plural(link.missing.length, "frame without an image is", "frames without an image are") + " left out of the metadata in the copy that is uploaded. The zip is sent with " + plural(listed, "frame", "frames") + "."]);
+        else if (link.error) rows.push(["bad", link.error]);
         else if (link.missing.length) rows.push(["bad", plural(link.missing.length, "frame is", "frames are") + " listed in the metadata but not in the zip: "
           + link.missing.slice(0, 4).join(", ") + (link.missing.length > 4 ? ", …" : "") + "."]);
         if (link.extra) rows.push(["warn", plural(link.extra, "image is", "images are") + " in the zip but not listed in the metadata (marked “not listed”). They are ignored."]);
-        if (!link.error && !link.missing.length && !link.extra) rows.push(["ok", "✓ All " + plural(listed, "image matches", "images match") + " the frames listed in the metadata."]);
+        if (!dropped && !link.error && !link.missing.length && !link.extra) rows.push(["ok", "✓ All " + plural(listed, "image matches", "images match") + " the frames listed in the metadata."]);
         if (badSize.size) rows.push(["bad", plural(badSize.size, "image has", "images have") + " a different size than the metadata says (" + msize.join(" × ") + " px)."]);
       }
       const check = box.querySelector("#zip-check");
@@ -197,6 +199,14 @@ export function showZipPreview(box, file, sel = { excluded: new Set(), onChange(
         d.className = "zip-note " + cls;
         d.textContent = msg;
         check.append(d);
+      }
+      if (meta && link.missing.length && sel && sel.setDrop) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn small zip-drop";
+        b.textContent = sel.dropMissing > 0 ? "Undo: keep these frames in the metadata" : "Drop the " + plural(link.missing.length, "frame", "frames") + " without an image";
+        b.addEventListener("click", () => { sel.setDrop(sel.dropMissing > 0 ? 0 : link.missing.length); paintCheck(); });
+        check.append(b);
       }
     }
     paintCheck();

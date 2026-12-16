@@ -294,3 +294,6 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 .zip-thumb.unlisted figcaption small { color: var(--warn-line); font-weight: 600; }
 .zip-thumb.bad-size { border-color: var(--bad); }
 .zip-thumb.bad-size figcaption small { color: var(--bad); font-weight: 600; }
+
+/* Button that drops metadata frames which have no image */
+.zip-drop { margin-top: 6px; }
