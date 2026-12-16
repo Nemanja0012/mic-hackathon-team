@@ -59,13 +59,26 @@ def load_evaluate():
 
 
 def solution_solvers(path) -> dict:
-    """S2_SOLVER and S3_SOLVER of a solution.py, read without importing it."""
+    """Which solver the hand-in uses per family, read from the source without importing it: the first
+    ``_solver("<name>")`` call in solve_s2 / solve_s3, else the first module it imports (e.g. acquisition.run_s3),
+    else "solution.py"."""
     out = {}
-    for node in ast.parse(Path(path).read_text(encoding="utf-8")).body:
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant):
-            for t in node.targets:
-                if isinstance(t, ast.Name) and t.id in ("S2_SOLVER", "S3_SOLVER"):
-                    out[t.id] = node.value.value
+    try:
+        tree = ast.parse(Path(path).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError):
+        return {"S2": "solution.py", "S3": "solution.py"}
+    funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for fam, fn in (("S2", "solve_s2"), ("S3", "solve_s3")):
+        node, name = funcs.get(fn), None
+        for sub in (ast.walk(node) if node else ()):
+            if (isinstance(sub, ast.Call) and getattr(sub.func, "id", None) == "_solver" and sub.args
+                    and isinstance(sub.args[0], ast.Constant)):
+                name = str(sub.args[0].value)
+                break
+            if name is None and isinstance(sub, ast.ImportFrom) and sub.module:
+                name = "%s.%s" % (sub.module, sub.names[0].name)
+        if node is not None:
+            out[fam] = name or "solution.py"
     return out
 
 
@@ -156,7 +169,8 @@ def prepare_exam_run(solution, task, seed, root: Path, allow_reserved=False, tim
     from .run import git_commit
     info = {"run_id": "%s_%s_%s_seed%d" % (st, task, LABEL, int(seed)), "solver": LABEL, "mode": "exam",
             "task": task, "seed": int(seed), "split": split_of(seed), "solution": str(solution),
-            "solution_sha": file_sha(solution), "params": solution_solvers(solution), "backend": "edmore",
+            "solution_sha": file_sha(solution), "params": solution_solvers(solution),
+            "hand_in_solver": solution_solvers(solution).get(task[:2], "solution.py"), "backend": "edmore",
             "time_limit_s": float(time_limit_s), "git_commit": git_commit(), "status": "queued", "error": None,
             "created": now_iso(), "started": None, "finished": None, "instrument_time_s": None,
             "wall_time_s": None, "solve_wall_s": None, "n_frames": 0, "score": None, "files": []}

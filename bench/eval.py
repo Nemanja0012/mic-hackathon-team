@@ -282,9 +282,10 @@ def main_exam(a) -> int:
     exam.run_exam_batch(run_dirs, workers, a.threads, out, log=lambda m: print(m, flush=True))
     infos = [read_run(d) or {} for d in run_dirs]
     summary = summarize(infos, tasks, seeds)
-    meta = {"solver": "exam: %s %s" % (solution.name, json.dumps(exam.solution_solvers(solution), sort_keys=True)),
+    solvers = exam.solution_solvers(solution)
+    meta = {"solver": "exam: %s (%s)" % (solution.name, ", ".join("%s: %s" % kv for kv in sorted(solvers.items()))),
             "mode": "exam", "solution": str(solution), "solution_sha": exam.file_sha(solution),
-            "mlm3_root": str(exam.mlm3_root()), "params": exam.solution_solvers(solution), "tasks": tasks,
+            "mlm3_root": str(exam.mlm3_root()), "params": solvers, "tasks": tasks,
             "seeds": seeds, "seeds_name": a.seeds, "workers": workers, "threads": a.threads,
             "n_episodes": len(run_dirs), "batch_wall_s": round(time.time() - t0, 1),
             "git_commit": (infos[0] or {}).get("git_commit"), "created": now_iso(),
