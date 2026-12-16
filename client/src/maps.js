@@ -47,10 +47,14 @@ export function mapPanels({ imageUrl, heightUrl, wdUrl, ranges, extra = "" }) {
   return `
     <p class="pixel-readout" id="pixel-readout">Hover over an image to read a pixel. Click an image to zoom in, click again to zoom out.</p>
     <div class="panels">
-      <div class="box"><h2>${icons.image} Merged image</h2><img class="pixmap" src="${imageUrl}" alt="all-in-focus image"></div>
-      <div class="box"><h2>${icons.height} Height map</h2><img class="pixmap" src="${heightUrl}" alt="height map">${heightLegend(ranges)}</div>
-      <div class="box"><h2>${icons.height} Working distance map</h2><img class="pixmap" src="${wdUrl}" alt="working distance map">${wdLegend(ranges)}</div>
-      ${extra}
+      <div class="col">
+        <div class="box"><h2>${icons.image} Merged image</h2><img class="pixmap" src="${imageUrl}" alt="all-in-focus image"></div>
+        <div class="box"><h2>${icons.height} Height map</h2><img class="pixmap" src="${heightUrl}" alt="height map">${heightLegend(ranges)}</div>
+      </div>
+      <div class="col">
+        <div class="box"><h2>${icons.height} Working distance map</h2><img class="pixmap" src="${wdUrl}" alt="working distance map">${wdLegend(ranges)}</div>
+        ${extra}
+      </div>
     </div>`;
 }
 

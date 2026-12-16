@@ -3,8 +3,9 @@
     python -m bench.run --solver s2_stack_baseline --tasks S2-a --seeds smoke
     python -m bench.run --solver s3_topview_baseline --tasks S3-d --seeds smoke --params '{"n_frames": 7}'
 
-Tasks: a comma list (S2-a,S2-b) or a family (S2 = S2-a ... S2-d). Seeds: smoke = [3], dev = [0..4],
-holdout = [500..509], or a comma list. Backend: harness only in v0.
+Tasks: a comma list (S2-a,S2-b) or a family (S2 = S2-a ... S2-d). Seeds: a named set (SEED_SETS: smoke, dev,
+val-fast, val, test) or a comma list. Seeds 900 to 999 are reserved and need --allow-reserved (docs/decisions/0005).
+Backend: harness only in v0.
 
 Run records go to ``runs/<task>/<solver>/<UTC time>_seed<seed>/`` (or $BENCH_RUNS_DIR). The run id is
 ``<UTC time>_<task>_<solver>_seed<seed>``.
@@ -28,9 +29,22 @@ import numpy as np
 from . import backends, registry
 from .env import REPO_ROOT, mlm3, task_spec
 
-SEED_SETS = {"smoke": [3], "dev": list(range(5)), "holdout": list(range(500, 510))}
+# Seed split of the practice seeds (docs/decisions/0005). Seeds of one number share the specimen and the hidden
+# instrument errors across the tasks of a specimen (S2-a/S2-b, S2-c/S2-d), so the split is by seed, never by episode.
+SPLITS = {"train": range(0, 800), "val": range(800, 850), "test": range(850, 900), "reserved": range(900, 1000)}
+SEED_SETS = {"smoke": [3], "dev": list(range(5)),
+             "val-fast": list(range(800, 810)),         # the standard evaluation (python -m bench.eval)
+             "val": list(SPLITS["val"]), "test": list(SPLITS["test"]),
+             "holdout": list(range(500, 510))}          # old set, now inside train: kept so old commands still run
 ALL_TASKS = {"S2": ["S2-a", "S2-b", "S2-c", "S2-d"], "S3": ["S3-a", "S3-b", "S3-c", "S3-d"]}
 PRACTICE_SEED_LIMIT = 1000           # mlm3: truth is available for seeds below this
+
+
+def split_of(seed: int) -> str | None:
+    """train, val, test or reserved for a practice seed, None for any other number."""
+    return next((name for name, r in SPLITS.items() if int(seed) in r), None)
+
+
 STATUSES = ("queued", "running", "done", "failed", "cancelled")
 
 
@@ -106,7 +120,7 @@ def git_commit() -> str | None:
 
 
 def prepare_run(solver: str, task: str, seed: int, params: dict | None = None, backend: str = "harness",
-                root: Path | None = None) -> Path:
+                root: Path | None = None, allow_reserved: bool = False) -> Path:
     """Check the request and create the run folder with run.json (status queued). Returns the folder."""
     if backend not in backends.BACKENDS:
         raise ValueError("backend must be one of: %s" % ", ".join(backends.BACKENDS))
@@ -114,6 +128,8 @@ def prepare_run(solver: str, task: str, seed: int, params: dict | None = None, b
     if not 0 <= int(seed) < PRACTICE_SEED_LIMIT:
         raise ValueError("seed %s is not a practice seed: use 0 to %d (scoring needs the truth of the task)"
                          % (seed, PRACTICE_SEED_LIMIT - 1))
+    if split_of(seed) == "reserved" and not allow_reserved:
+        raise ValueError("seed %s is reserved (900 to 999, docs/decisions/0005): pass allow_reserved to use it" % seed)
     S = registry.load(solver)
     if not registry.supports(S, task):
         raise ValueError("solver %s does not do task %s (it does %s)" % (solver, task, ", ".join(S.tasks)))
@@ -131,7 +147,7 @@ def prepare_run(solver: str, task: str, seed: int, params: dict | None = None, b
     else:
         raise RuntimeError("could not make a run folder")
     info = {"run_id": "%s_%s_%s_seed%d" % (st, task, solver, int(seed)), "solver": solver, "task": task,
-            "seed": int(seed), "params": merged, "backend": backend, "git_commit": git_commit(),
+            "seed": int(seed), "split": split_of(seed), "params": merged, "backend": backend, "git_commit": git_commit(),
             "status": "queued", "error": None, "created": now_iso(), "started": None, "finished": None,
             "instrument_time_s": None, "wall_time_s": None, "n_frames": 0, "score": None,
             "cost": {"tokens_in": 0, "tokens_out": 0, "usd": 0.0}, "files": []}
@@ -329,10 +345,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m bench.run", description=__doc__.split("\n")[0])
     ap.add_argument("--solver", required=True, help="folder name under solvers/")
     ap.add_argument("--tasks", required=True, help="S2-a,S2-b or S2 or S3")
-    ap.add_argument("--seeds", default="smoke", help="smoke, dev, holdout or a comma list")
+    ap.add_argument("--seeds", default="smoke", help="%s or a comma list" % ", ".join(SEED_SETS))
     ap.add_argument("--params", default="{}", help="JSON object of solver parameters")
     ap.add_argument("--backend", default="harness", choices=list(backends.BACKENDS))
     ap.add_argument("--runs-dir", default=None, help="default: runs/ in the repo or $BENCH_RUNS_DIR")
+    ap.add_argument("--allow-reserved", action="store_true", help="allow the reserved seeds 900 to 999")
     a = ap.parse_args(argv)
     params = json.loads(a.params)
     if not isinstance(params, dict):
@@ -340,7 +357,8 @@ def main(argv=None) -> int:
     failed = 0
     for task in parse_tasks(a.tasks):
         for seed in parse_seeds(a.seeds):
-            d = prepare_run(a.solver, task, seed, params, a.backend, a.runs_dir and Path(a.runs_dir))
+            d = prepare_run(a.solver, task, seed, params, a.backend, a.runs_dir and Path(a.runs_dir),
+                            a.allow_reserved)
             print("run %s -> %s" % (read_run(d)["run_id"], d), flush=True)
             info = execute_run(d)
             sc = info.get("score") or {}

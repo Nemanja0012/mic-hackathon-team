@@ -44,8 +44,8 @@ export function showSem(app, stage) {
         <div id="sem-fixed"></div>
         <div id="sem-params" class="hint">pick a preset</div>
         <div class="row" style="margin-top:0.8rem">
-          <label class="field"><span class="name">Seed (which specimen instance, 0 to 999)</span>
-            <input type="number" id="sem-seed" value="3" min="0" max="999" step="1" style="width:6rem"></label>
+          <label class="field"><span class="name">Seed (which specimen instance, 0 to 899; 900 to 999 are reserved)</span>
+            <input type="number" id="sem-seed" value="3" min="0" max="899" step="1" style="width:6rem"></label>
         </div>
         <div class="row">
           <button id="sem-run" class="btn primary" disabled>${icons.play} Acquire and reconstruct</button>

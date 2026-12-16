@@ -57,12 +57,24 @@ def test_only_practice_seeds(fake_backend):
     for bad in (1000, 5000, -1):
         with pytest.raises(ValueError, match="practice seed"):
             run.prepare_run("fake_s2", "S2-a", bad)
-    run.prepare_run("fake_s2", "S2-a", 999)               # the last practice seed is fine
+    run.prepare_run("fake_s2", "S2-a", 899)               # the last test seed is fine
+
+
+def test_reserved_seeds_need_a_flag(fake_backend):
+    with pytest.raises(ValueError, match="reserved"):
+        run.prepare_run("fake_s2", "S2-a", 900)
+    d = run.prepare_run("fake_s2", "S2-a", 999, allow_reserved=True)
+    assert run.read_run(d)["split"] == "reserved"
 
 
 def test_seed_sets_and_run_id():
     assert run.parse_seeds("smoke") == [3] and run.parse_seeds("dev") == [0, 1, 2, 3, 4]
     assert run.parse_seeds("holdout") == list(range(500, 510))
+    assert run.parse_seeds("val-fast") == list(range(800, 810))
+    assert run.parse_seeds("val") == list(range(800, 850)) and run.parse_seeds("test") == list(range(850, 900))
+    assert [run.split_of(s) for s in (0, 799, 800, 849, 850, 899, 900, 999, 1000)] == \
+        ["train", "train", "val", "val", "test", "test", "reserved", "reserved", None]
+    assert set(run.SEED_SETS["val-fast"]) <= set(run.SPLITS["val"])
     assert run.run_id_parts("20261215T113119Z_S2-a_s2_stack_baseline_seed3") == ("20261215T113119Z", "S2-a",
                                                                                  "s2_stack_baseline", 3)
     assert run.run_id_parts("../../etc") is None
