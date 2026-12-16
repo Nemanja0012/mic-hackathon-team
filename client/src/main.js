@@ -47,7 +47,13 @@ async function checkServer() {
   }
 }
 
-document.getElementById("brand").innerHTML = icons.cube + " SEM 3D surfaces";
+// The title is a link to the upload page. Clicking it there again starts a fresh upload screen.
+const brand = document.getElementById("brand");
+brand.innerHTML = `<a href="#/" class="brand-link" title="Back to upload">${icons.cube} SEM 3D surfaces</a>`;
+brand.querySelector("a").addEventListener("click", (e) => {
+  const here = location.hash.replace(/^#/, "") || "/";
+  if (here === "/") { e.preventDefault(); route(); }
+});
 window.addEventListener("hashchange", route);
 checkServer();
 route();
