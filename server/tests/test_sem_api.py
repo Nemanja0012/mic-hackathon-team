@@ -92,3 +92,42 @@ def test_algorithms_can_be_picked(client, offline):
         _with_params("S2-a", p["s2"]["S2-a"], "nope")
     with pytest.raises(ValueError, match="unknown parameter"):
         _with_params("S2-a", p["s2"]["S2-a"], "s2_stack_baseline", {"window_px": 3})
+
+
+def test_two_microscopes_run_side_by_side(client, offline, monkeypatch):
+    """SEM_PORTS lists the twins. Each acquisition takes a free one; busy only when all are taken."""
+    from datetime import datetime, timezone
+    from app import runs_api, sem_api
+    from bench import backends
+    monkeypatch.setenv("SEM_PORTS", "8400, 8500")
+    assert backends.ports() == [8400, 8500] and runs_api.pool_width() == 2
+    monkeypatch.setattr(backends, "status", lambda b=None, timeout=20.0, port=None: {
+        "backend": "edmore", "label": "twin", "ok": True, "error": None, "host": "127.0.0.1", "port": port})
+    submitted = []
+
+    class Pool:
+        def submit(self, fn, d):
+            submitted.append(d)
+
+            class F:
+                def add_done_callback(self, cb): pass
+            return F()
+    monkeypatch.setattr(runs_api, "bench_pool", lambda app: Pool())
+    st = client.get("/api/sem/status").json()
+    assert (st["free"], st["total"], st["busy"]) == (2, 2, None)
+    r1 = client.post("/api/sem/acquire", json={"task": "S2-a", "seed": 3})
+    assert r1.status_code == 200, r1.text
+    st = client.get("/api/sem/status").json()
+    assert (st["free"], st["ok"], st["busy"]) == (1, True, None)          # one working, one free: not busy
+    assert [bool(m["busy"]) for m in st["microscopes"]] == [True, False]
+    r2 = client.post("/api/sem/acquire", json={"task": "S2-c", "seed": 4})
+    assert r2.status_code == 200, r2.text
+    ports = [client.get(f"/api/runs/{r.json()['run_id']}").json()["microscope"]["port"] for r in (r1, r2)]
+    assert ports == [8400, 8500] and len(submitted) == 2                   # each got its own twin
+    r3 = client.post("/api/sem/acquire", json={"task": "S2-b", "seed": 5})
+    assert r3.status_code == 409 and "All 2 microscopes are busy" in r3.json()["error"]
+    st = client.get("/api/sem/status").json()
+    assert st["free"] == 0 and st["busy"]["run_id"] == r1.json()["run_id"]
+    # the run on a twin waits for that twin's lock, not for the other one
+    import inspect
+    assert ".bench.%d.lock" in inspect.getsource(runs_api.run_job)

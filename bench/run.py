@@ -109,6 +109,9 @@ def write_run(run_dir: Path, info: dict) -> None:
 
 
 def git_commit() -> str | None:
+    """Short commit of the repo (+ "-dirty"), or $BENCH_GIT_COMMIT for a copy without .git (the remote machines)."""
+    if os.environ.get("BENCH_GIT_COMMIT"):
+        return os.environ["BENCH_GIT_COMMIT"]
     try:
         sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True,
                              timeout=5).stdout.strip()
@@ -221,9 +224,9 @@ def list_files(run_dir: Path) -> list:
 
 
 # ------------------------------------------------------------------------------------------- one episode
-def open_session(task, seed, backend="harness"):
+def open_session(task, seed, backend="harness", port=None):
     """The session of an episode, on exactly the backend asked for (bench/backends.py). Tests replace this."""
-    return backends.open_session(task, seed, backend)
+    return backends.open_session(task, seed, backend, port)
 
 
 def request_cancel(run_dir) -> bool:
@@ -263,7 +266,8 @@ def execute_run(run_dir) -> dict:
         solver = registry.load(info["solver"])
         if (run_dir / "cancel").exists():
             raise RunCancelled("cancelled before it started")
-        s = open_session(task, seed, info["backend"])
+        port = (info.get("microscope") or {}).get("port")       # the twin this acquisition was given
+        s = open_session(task, seed, info["backend"], port) if port else open_session(task, seed, info["backend"])
         ep = Episode(s, run_dir, workdir, spec)
         try:
             from mlm3.sem import CAL

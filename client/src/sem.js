@@ -82,16 +82,23 @@ export function showSem(app, stage) {
       online = !!st.ok;
       busy = st.busy;
       $("sem-error").textContent = st.ok ? "" : (st.error || "The microscope did not answer.");
-      if (!st.ok) { state.textContent = "offline"; state.className = "status failed"; $("sem-detail").textContent = st.label || ""; }
-      else if (busy) {
-        state.textContent = "busy"; state.className = "status running";
-        $("sem-detail").innerHTML = `${esc(st.label)}. An acquisition is ${esc(busy.status)}: ${esc(busy.task)}, seed ${esc(busy.seed)}. <a href="#/run/${encodeURIComponent(busy.run_id)}">Open it</a> to watch or cancel. One acquisition at a time.`;
-      } else {
-        state.textContent = "connected"; state.className = "status done";
-        const m = st.state || {};
-        const where = st.host ? ` at ${st.host}:${st.port}` : "";
-        const bits = [m.name, m.vacuum, m.runup].filter(Boolean).join(", ");
-        $("sem-detail").textContent = `${st.label}${where}${bits ? ". " + bits : ""}.`;
+      // One line per microscope: free, working (with a link to its run) or not answering.
+      const ms = st.microscopes || [st];
+      const many = ms.length > 1;
+      const running = ms.filter((m) => m.busy);
+      const lines = ms.map((m, i) => {
+        const name = (many ? "Microscope " + (i + 1) : esc(m.label)) + (m.port ? ` (port ${m.port})` : "");
+        if (m.busy) return `${name}: ${esc(m.busy.status)} ${esc(m.busy.task)}, seed ${esc(m.busy.seed)}. <a href="#/run/${encodeURIComponent(m.busy.run_id)}">Open it</a> to watch or cancel.`;
+        if (!m.ok) return `${name}: not answering. ${esc(m.error || "")}`;
+        const x = m.state || {};
+        return `${name}: free${[x.name, x.vacuum, x.runup].filter(Boolean).length ? ". " + esc([x.name, x.vacuum, x.runup].filter(Boolean).join(", ")) : ""}.`;
+      });
+      $("sem-detail").innerHTML = (many ? `${esc(st.label)}: ${st.free} of ${st.total} free.<br>` : "") + lines.join("<br>");
+      if (!st.ok) { state.textContent = "offline"; state.className = "status failed"; }
+      else if (busy) { state.textContent = many ? "all busy" : "busy"; state.className = "status running"; }
+      else {
+        state.textContent = running.length ? `connected, ${st.free} free` : "connected";
+        state.className = "status done";
       }
     } catch (e) {
       online = false;
