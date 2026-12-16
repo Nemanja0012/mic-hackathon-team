@@ -74,6 +74,9 @@ def test_algorithms_can_be_picked(client, offline):
     s2 = {a["name"]: a for a in client.get("/api/sem/algorithms?stage=s2").json()["algorithms"]}
     assert {"s2_subframe_fit", "s2_stack_baseline"} <= set(s2) and not any(n.startswith("s3") for n in s2)
     assert s2["s2_subframe_fit"]["default"] is True and s2["s2_stack_baseline"]["default"] is False
+    assert s2["s2_bottom_up"]["default"] is True                 # tin balls (S2-a, S2-b); silk paper keeps the stack method
+    presets = load_presets()["s2"]
+    assert [presets[t]["solver"] for t in ("S2-a", "S2-b", "S2-c", "S2-d")] == ["s2_bottom_up"] * 2 + ["s2_subframe_fit"] * 2
     assert s2["s2_subframe_fit"]["summary"] and "step_factor" in s2["s2_stack_baseline"]["params"]
     s3 = {a["name"] for a in client.get("/api/sem/algorithms?stage=s3").json()["algorithms"]}
     assert s3 == {"s3_tilt_series", "s3_topview_baseline"}
