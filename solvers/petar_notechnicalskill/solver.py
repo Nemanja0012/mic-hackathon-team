@@ -25,7 +25,7 @@ SCAN_RATE = {"S2-a": 3, "S2-b": 5}        # CMD_SCANRATEn of the stack: 3 is 1.5
 
 class PetarNoTechnicalSkill:
     name = "petar_notechnicalskill"
-    label = "petar's_NoTechnicallSkill"
+    label = "fasteststst_Petars"
     tasks = ("S2-a", "S2-b")              # tin balls only: the method models spheres on a flat substrate
     params = {"step_um": 0.0, "estimate_stigmators": True}     # step 0: the task's own step; stigmators: S2-b only
 

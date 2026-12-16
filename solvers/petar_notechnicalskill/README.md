@@ -1,4 +1,4 @@
-# petar's_NoTechnicallSkill
+# fasteststst_Petars
 
 Petar's method for S2 tin balls (S2-a, S2-b): the substrate level from an InLens focus stack, the balls fitted as spheres from the four aBSD segments. On S2-b the stigmators are first estimated from 5 images.
 
