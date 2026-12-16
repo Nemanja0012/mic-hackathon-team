@@ -4,8 +4,8 @@ The capture sequence follows his live script (reconstruction/s2_ball/tools/s2b_l
 parts (own session, cached depth of field, scoring). The reconstruction is his package, unchanged:
   1. a coarse InLens scout finds the height range and the substrate focus;
   2. S2-b: the stigmators are estimated from 5 images at the substrate focus and applied;
-  3. a full-size InLens focus stack over the scouted range;
-  4. the four aBSD segments at mid height;
+  3. the four aBSD segments at full size;
+  4. a full-size InLens focus stack: S2-a four planes around the substrate at a faster scan, S2-b the whole range;
   5. substrate level from focus, balls from the aBSD sum image (pipeline.height_map).
 """
 import math
@@ -18,6 +18,9 @@ from reconstruction.s2_ball.focus import energy
 DOF_UM = {"S2-a": 4.0, "S2-b": 2.0}       # depth of field at the target, 20 um aperture (organisers' table)
 STEP_UM = {"S2-a": 3.0, "S2-b": 1.2}      # stack step (his README)
 WINDOW_UM = (-12.0, 14.0)                 # scout window around the starting working distance
+OFFSETS = {"S2-a": (-1, 0, 1, 2)}         # stack planes in steps from the substrate focus (-3 ... +6 um)
+ABSD_ABOVE_UM = 2.0                       # height of the aBSD set above the substrate (tasks in OFFSETS)
+SCAN_RATE = {"S2-a": 3, "S2-b": 5}        # CMD_SCANRATEn of the stack: 3 is 1.5 s a full frame, 5 is 5.4 s
 
 
 class PetarNoTechnicalSkill:
@@ -49,10 +52,10 @@ class PetarNoTechnicalSkill:
             return np.asarray(sem.grab(t), np.uint8)
 
         def grab(h_um):
-            f, _ = silk.grab(s, w0 - h_um * 1e-3, "InLens")
+            f, rec = silk.grab(s, w0 - h_um * 1e-3, "InLens")
             if stage != t.GetStagePosition():
                 raise RuntimeError("the stage moved during the stack")
-            return np.asarray(f, np.uint8)
+            return np.asarray(f, np.uint8), float(rec["wd_mm"])
 
         # 1. scout
         dof = DOF_UM[task]
@@ -93,41 +96,52 @@ class PetarNoTechnicalSkill:
             silk.write(t, "AP_STIG_X", float(q[0]))
             silk.write(t, "AP_STIG_Y", float(q[1]))
 
-        # 3. full stack
-        t.Set("DP_IMAGE_STORE", full)
+        # 3. heights of the stack. S2-a: four frames around the substrate (the balls come from the aBSD, the
+        # stack only has to place the substrate and keep each pixel within the depth of field). S2-b: the whole range.
         step = float(params["step_um"]) or STEP_UM[task]
-        n = max(3, int(math.ceil((hi - lo) / step)) + 1)          # the focus peak needs 3 planes
-        heights = np.linspace(hi, lo, n)
-        total = len(sh) + (5 if image0 is not None else 0) + n + 5
-        frames = []
-        for j, h in enumerate(heights):
-            ep.progress("focus stack, frame %d of %d" % (j + 1, n), total)
-            frames.append(grab(float(h)))
-        frames = np.array(frames, np.uint8)
+        if task in OFFSETS:
+            heights = h_sub + step * np.array(OFFSETS[task], float)[::-1]
+            absd_h = h_sub + ABSD_ABOVE_UM
+        else:
+            n = max(3, int(math.ceil((hi - lo) / step)) + 1)      # the focus peak needs 3 planes
+            heights = np.linspace(hi, lo, n)
+            absd_h = 0.5 * (lo + hi)
+        n = len(heights)
+        total = len(sh) + (5 if image0 is not None else 0) + 4 + n
 
-        # 4. aBSD segments
+        # 4. aBSD segments first, so that the last frame grabbed is a full InLens frame of the stack
         ep.progress("recording the four aBSD segments", total)
-        mid = 0.5 * (lo + hi)
+        t.Set("DP_IMAGE_STORE", full)
         silk.write(t, "DP_DETECTOR_TYPE", "aBSD")
         absd = []
         for seg in "ABCD":
             silk.write(t, "DP_ABSD_SEGMENT", seg)
-            move(mid)
+            move(absd_h)
             absd.append(np.asarray(sem.grab(t), np.uint8))
         silk.write(t, "DP_DETECTOR_TYPE", "InLens")
 
-        # 5. height map; the task field is grabbed last
+        # 5. the stack, at a faster scan where the noise does not cost accuracy
+        t.Execute("CMD_SCANRATE%d" % SCAN_RATE[task])
+        frames, wds = [], []
+        for j, h in enumerate(heights):
+            ep.progress("focus stack, frame %d of %d" % (j + 1, n), total)
+            f, wd = grab(float(h))
+            frames.append(f)
+            wds.append(wd)
+        frames = np.array(frames, np.uint8)
+        t.Execute("CMD_SCANRATE5")
+
+        # 6. height map; image and working distance of each pixel from the recorded frame nearest its height
         ep.progress("fitting the balls", total)
         pixel_nm = float(t.Get("AP_PIXEL_SIZE", 0)[1]) * 1e9
         height, info = pipeline.height_map(frames, heights, np.array(absd), pixel_nm, image0)
         height = np.asarray(height, np.float32)
         nearest = np.abs(heights[:, None, None].astype(np.float32) - height[None]).argmin(0)
         image = np.take_along_axis(frames, nearest[None], 0)[0]
-        grab(float(np.clip(np.mean(height), *WINDOW_UM)))
         ep.log("petar_ball_model", heights_um=[float(v) for v in heights], substrate_focus_um=h_sub,
                balls=info["balls"], cut_balls=info["ncut"], shift_px=[float(v) for v in info["shift"]],
                stig=[float(v) for v in q], pixel_nm=pixel_nm)
-        return {"image": image, "focus_wd_mm": (w0 - height * 1e-3).astype(np.float32), "height_um": height}
+        return {"image": image, "focus_wd_mm": np.array(wds, np.float32)[nearest], "height_um": height}
 
 
 SOLVER = PetarNoTechnicalSkill()
