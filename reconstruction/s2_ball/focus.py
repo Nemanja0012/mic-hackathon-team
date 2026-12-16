@@ -1,5 +1,6 @@
 """Frozen S2-a focus pipeline (Petar): DoG focus energy, log-parabola peak, edge-aware smoothing. No truth anywhere.
 Functions copied from console_work/g_code/g_lib.py (energy, peak, smooth_edge, focus, sphere_caps)."""
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from scipy import ndimage as ndi
 from scipy.ndimage import gaussian_filter, uniform_filter
@@ -9,7 +10,9 @@ SPH = dict(q=0.33, s=1.0, sub_pct=15, rmin_px=20, open_r=5, feather=3.0)
 
 
 def energy(F, sigma, window):
-    return np.array([uniform_filter((gaussian_filter(f.astype(np.float32), sigma) - gaussian_filter(f.astype(np.float32), 2 * sigma)) ** 2, window) for f in F])
+    one = lambda f: uniform_filter((gaussian_filter(f.astype(np.float32), sigma) - gaussian_filter(f.astype(np.float32), 2 * sigma)) ** 2, window)
+    with ThreadPoolExecutor(4) as pool:          # one frame per thread (scipy releases the GIL); compute time is billed
+        return np.array(list(pool.map(one, F)))
 
 
 def peak(E, H):

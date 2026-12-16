@@ -43,14 +43,26 @@ def robust_plane(h, m, iters=4):
 def pack_discs(mask, rmin_px, max_balls):
     """Greedy largest-inscribed-disc packing. Returns rows (cy, cx, r_px)."""
     dt = ndi.distance_transform_edt(mask); m = mask.copy(); out = []; H, W = mask.shape
+    # A full argmax per disc costs seconds on a 2048 x 1536 frame, so keep the maximum of every B x B tile and redo only
+    # the tiles a disc touched. Ties go to the first pixel in row order, as np.argmax does.
+    B = 64; ny, nx = -(-H // B), -(-W // B); top = np.zeros((ny, nx)); at = np.zeros((ny, nx), np.int64)
+
+    def rescan(y0, y1, x0, x1):
+        for ty in range(y0 // B, (y1 - 1) // B + 1):
+            for tx in range(x0 // B, (x1 - 1) // B + 1):
+                tile = dt[ty * B:(ty + 1) * B, tx * B:(tx + 1) * B]; k = int(tile.argmax()); yy, xx = divmod(k, tile.shape[1])
+                top[ty, tx] = tile[yy, xx]; at[ty, tx] = (ty * B + yy) * W + tx * B + xx
+
+    rescan(0, H, 0, W)
     # process by decreasing radius with local updates of the distance transform
     for _ in range(max_balls):
-        i = int(np.argmax(dt)); r = float(dt.flat[i])
+        r = float(top.max()); i = int(at[top == r].min())
         if r < rmin_px: break
         cy, cx = divmod(i, W); out.append((cy, cx, r)); pad = int(2 * r + 4)
         y0, y1, x0, x1 = max(cy - pad, 0), min(cy + pad + 1, H), max(cx - pad, 0), min(cx + pad + 1, W)
         yy, xx = np.mgrid[y0:y1, x0:x1]; m[y0:y1, x0:x1][np.hypot(yy - cy, xx - cx) <= r] = False
         sub = m[y0:y1, x0:x1]; dt[y0:y1, x0:x1] = np.minimum(dt[y0:y1, x0:x1], ndi.distance_transform_edt(sub)) if sub.any() else 0
+        rescan(y0, y1, x0, x1)
     return out
 
 
