@@ -31,7 +31,7 @@ function route() {
   } else if (job) {
     dispose = showResults(app, job[1]);
   } else {
-    showStart(app);
+    dispose = showStart(app);
   }
 }
 
