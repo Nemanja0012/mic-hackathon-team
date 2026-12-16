@@ -427,17 +427,3 @@ def astigmatism(frames, heights_um):
     t, s = T0 @ u, J[:, 0] + J[:, 1]
     z1, z2 = _peak((s + t) / 2, h), _peak((s - t) / 2, h)
     return (z1 - z2) * u, 0.5 * (z1 + z2)
-
-
-def stig_matrix(gain_um_per_pct, angle_deg):
-    """Astigmatism vector (um) per stigmator percent: X and Y act on two orientations 45 degrees apart, so in the
-    (cos 2 phi, sin 2 phi) plane the response is a rotation times a gain."""
-    c, s = np.cos(np.deg2rad(angle_deg)), np.sin(np.deg2rad(angle_deg))
-    return gain_um_per_pct * np.array([[c, -s], [s, c]])
-
-
-def stig_fit(d_stig, d_vec):
-    """Gain and angle of the stigmator response from one observed change (stigmator percent -> vector, um)."""
-    a, b = complex(*d_stig), complex(*d_vec)
-    r = b / a
-    return abs(r), float(np.degrees(np.angle(r)))

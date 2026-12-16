@@ -5,8 +5,8 @@ Tin balls (S2-a, S2-b), every call a SmartSEM call on ep.session:
      the most focus energy is near the substrate.
   2. Astigmatism on medium frames (1024 x 768, 1.4 s each): a focus sweep around the bottom gives the two line foci
      (core.astigmatism). If they are further apart than the tolerance, both stigmators are set in one step from the
-     measured vector and a shorter sweep checks the result; the stigmator response is refitted from that check if a
-     second step is needed.
+     measured vector and a shorter sweep checks the result; the stigmator response is updated from that check before
+     any further step.
   3. Full frames (the task setting) on a lattice of working distances from the bottom upward, as far as the balls
      reach (core.run): bottom, one below, two above, more while detail is still getting sharper or a ball is taller.
   4. Height model: substrate plane plus spheres (core.model). The last frame grabbed is a full task frame.
@@ -23,17 +23,18 @@ if HERE not in sys.path:
 
 # per task: lattice step of the full frames (um), depth of field at the target (um, 20 um aperture, organisers'
 # table), step of the astigmatism sweep (um), tolerance on the line-focus separation (um)
-TIN = {"S2-a": dict(step=3.0, dof=4.0, sweep=1.5, tol=1.0),
-       "S2-b": dict(step=1.35, dof=2.0, sweep=1.2, tol=0.5)}
-# stigmator response measured on the GeminiSEM model through SmartSEM calls (S2-b seed 1: X and Y moved by 3 %):
-# 0.92 um of line-focus separation per percent, turned by 112 degrees in the (cos 2 phi, sin 2 phi) plane
-STIG_GAIN, STIG_ANGLE = 0.92, 112.0
+# "stig": the stigmator response, astigmatism vector (um, as core.astigmatism measures it on 1024 x 768 frames) per
+# percent of AP_STIG_X (first column) and AP_STIG_Y (second). Measured on the microscope with SmartSEM calls only:
+# one sweep at stigmators (0, 0), one at (3, 0), one at (0, 3) (S2-a seed 15, S2-b seed 1). It is a starting value:
+# every correction is checked by a new sweep and the matrix is updated from what the step really did (Broyden).
+TIN = {"S2-a": dict(step=3.0, dof=4.0, sweep=1.5, tol=1.0, stig=[[-0.203, -0.317], [0.773, -0.223]]),
+       "S2-b": dict(step=1.35, dof=2.0, sweep=1.2, tol=0.5, stig=[[-0.353, -0.593], [0.853, -0.160]])}
 
 
 class S2BottomUp:
     name = "s2_bottom_up"
     tasks = ("S2",)
-    params = {"correct_astigmatism": True, "max_stig_steps": 2, "brightness": 46.0, "contrast": 46.0}
+    params = {"correct_astigmatism": True, "max_stig_steps": 3, "brightness": 46.0, "contrast": 46.0}
 
     def solve(self, ep, params):
         if ep.task not in TIN:
@@ -74,7 +75,7 @@ class S2BottomUp:
 
         # 2. astigmatism
         stig = np.zeros(2)
-        M = core.stig_matrix(STIG_GAIN, STIG_ANGLE)
+        M = np.array(cfg["stig"], float)
         steps = []
         if params["correct_astigmatism"]:
             n, dz = 11, cfg["sweep"]
@@ -84,11 +85,12 @@ class S2BottomUp:
                 hh = hb + dz * (np.arange(n) - n // 2)[::-1]
                 v, mid = core.astigmatism([small(h, "1024 * 768") for h in hh], hh)
                 steps.append(dict(stig=[float(x) for x in stig], vector_um=[float(x) for x in v], mid_um=float(mid)))
-                if last is not None and np.hypot(*(stig - last[0])) > 0.5:      # refit the response from what the step did
-                    g, a = core.stig_fit(stig - last[0], v - last[1])
-                    if 0.3 < g < 3.0:
-                        M = core.stig_matrix(g, a)
-                        steps[-1]["refit"] = [float(g), float(a)]
+                if last is not None and np.hypot(*(stig - last[0])) > 0.3:      # update the response from what the step did
+                    ds, dv = stig - last[0], v - last[1]
+                    M2 = M + np.outer(dv - M @ ds, ds) / float(ds @ ds)
+                    if abs(np.linalg.det(M2)) > 0.05:
+                        M = M2
+                        steps[-1]["response"] = [[float(x) for x in r] for r in M]
                 hb = float(mid)
                 if np.hypot(*v) <= cfg["tol"] or k == int(params["max_stig_steps"]):
                     break
