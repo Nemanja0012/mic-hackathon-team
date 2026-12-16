@@ -20,11 +20,13 @@ Needs numpy, scipy and OpenCV (his smoothing uses cv2.resize).
 from __future__ import annotations
 
 import numpy as np
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, median_filter
 
 from reconstruction import s2_depth_from_focus as petar
 
 PARAMS = {
+    "subframe": True,
+    "median": 1,
     "window_px": 21,        # window of the focus energy (Petar's sweep: 21; his script default is 15)
     "dog_sigma_px": 1.0,    # band-pass: Gaussian(sigma) minus Gaussian(2 sigma)
     "smooth": True,         # edge-aware smoothing of the height map
@@ -61,11 +63,16 @@ def reconstruct(frames: list, meta: dict, params: dict | None = None) -> dict:
 
     E = petar.focus_energy(stack, float(p["dog_sigma_px"]), int(p["window_px"]))
     steps = np.diff(wds)
-    if n >= 3 and np.allclose(steps, steps[0], rtol=1e-3, atol=1e-9):          # his stacks: evenly spaced
+    if not p["subframe"]:
+        k = E.argmax(0)
+        height = (wd_ref - wds[k]) * 1e3
+    elif n >= 3 and np.allclose(steps, steps[0], rtol=1e-3, atol=1e-9):          # his stacks: evenly spaced
         height, k = petar.peak_gauss(E, (wd_ref - wds) * 1e3)                  # um, descending with frame index
     else:
         pos, k = _peak_index(E)
         height = (wd_ref - np.interp(pos, np.arange(n), wds)) * 1e3
+    if p["median"] > 1:
+        height = median_filter(height, size=p["median"])
     conf = E.max(0) / (np.percentile(E, 10, axis=0) + 1e-6)
     if p["smooth"]:
         guide = gaussian_filter(np.take_along_axis(stack, k[None], 0)[0], 1.5)

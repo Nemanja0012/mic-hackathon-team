@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import math
 import json
 import uuid
 import zipfile
@@ -164,6 +165,27 @@ async def create_job(request: Request, kind: str = Form(...), file: UploadFile =
                 meta = json.loads(zf.read(meta_name))
             except (json.JSONDecodeError, UnicodeDecodeError):
                 raise _error(400, "meta.json is not valid JSON")
+            if not isinstance(meta, dict):
+                raise _error(400, "Invalid metadata object")
+            if kind == "s2" and meta.get("kind") == "focus_stack":
+                frames = meta.get("frames")
+                if not isinstance(frames, list) or not frames:
+                    raise _error(400, "A focus stack needs at least one frame")
+                prefix = meta_name[:-len("meta.json")]
+                wds = set()
+                for frame in frames:
+                    if not isinstance(frame, dict):
+                        raise _error(400, "Invalid frame entry")
+                    name = frame.get("file")
+                    if (not isinstance(name, str) or not name or ":" in name or "\\" in name
+                            or name.startswith("/") or ".." in name.split("/") or prefix + name not in zf.NameToInfo):
+                        raise _error(400, "Missing or invalid frame path")
+                    wd = frame.get("wd_mm")
+                    if type(wd) not in (int, float) or not math.isfinite(wd) or wd <= 0:
+                        raise _error(400, "Invalid working distance")
+                    wds.add(wd)
+                if len(frames) > 1 and len(wds) < 2:
+                    raise _error(400, "Use at least two different working distances")
         if meta.get("kind") != KIND_TO_META[kind]:
             raise _error(400, f"meta.json kind is '{meta.get('kind')}', but {kind} needs '{KIND_TO_META[kind]}'")
         if not meta.get("frames"):

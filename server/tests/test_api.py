@@ -233,3 +233,21 @@ def test_cache_policy(client):
         r = client.get(f"/api/jobs/{job_id}/files/{name}")
         r304 = client.get(f"/api/jobs/{job_id}/files/{name}", headers={"If-None-Match": r.headers["etag"]})
         assert r304.status_code == 304 and not r304.content, name
+
+
+def test_s2_settings_reach_solver(client):
+    settings = dict(window_px=19, dog_sigma_px=1.5, smooth=False, subframe=False,
+                    median=1, lam=10.5, sigma_i=40, ds=3)
+    z = frame_set_zip()
+    def submit(values):
+        return client.post("/api/jobs", data={"kind": "s2", "params": json.dumps(values)},
+                           files={"file": ("stack.zip", z)})
+    for invalid in ({"dog_sigma_px": 0}, {"ds": 2.5}, {"smooth": "false"}, {"sigma_i": 0}):
+        assert submit(invalid).status_code == 400
+    job = wait_done(client, submit(settings).json()["job_id"])
+    assert job["status"] == "done" and not job["mock"]
+    assert job["params"] == settings
+    path = "/api/jobs/" + job["job_id"] + "/files/height_um.npy"
+    height = np.load(io.BytesIO(client.get(path).content))
+    assert np.isfinite(height).all()
+    assert np.allclose(height / 2, np.round(height / 2), atol=1e-5)

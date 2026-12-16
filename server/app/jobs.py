@@ -43,7 +43,15 @@ def write(job_id: str, state: dict) -> None:
     d = job_dir(job_id)
     tmp = d / f"job.json.{os.getpid()}.tmp"
     tmp.write_text(json.dumps(state), encoding="utf-8")
-    os.replace(tmp, d / "job.json")  # atomic: a reader never sees half a file
+    # A concurrent status poll can briefly prevent atomic replacement on Windows.
+    for attempt in range(6):
+        try:
+            os.replace(tmp, d / "job.json")
+            break
+        except PermissionError:
+            if os.name != "nt" or attempt == 5:
+                raise
+            time.sleep(0.01 * (attempt + 1))
 
 
 def public(state: dict) -> dict:

@@ -27,7 +27,7 @@ function route() {
     if (run) dispose = showBenchResults(app, run[1]);
     else showBenchStart(app);
   } else if (hash === "/settings") {
-    showSettings(app);
+    dispose = showSettings(app);
   } else if (job) {
     dispose = showResults(app, job[1]);
   } else {
