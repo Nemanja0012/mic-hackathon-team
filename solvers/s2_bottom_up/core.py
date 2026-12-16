@@ -366,8 +366,50 @@ def select(frames, n, start=None, **kw):
     return [lattice[li] for li in range(lo, hi + 1)], lattice[best]
 
 
-def run(frames, wd_mm, pix_um, dof_um, start=None, note=None, **kw):
+def _offset(a, b):
+    """(dx, dy) by which the content of b is moved against a: peak of the cross-correlation, to a fraction of a
+    pixel by a parabola through the peak. Unlike phase correlation it stays exact when one frame is blurred."""
+    win = cv2.createHanningWindow(a.shape[::-1], cv2.CV_32F)
+    fa = np.fft.rfft2((a - a.mean()) * win)
+    fb = np.fft.rfft2((b - b.mean()) * win)
+    c = np.fft.irfft2(np.conj(fa) * fb, a.shape)
+    y, x = np.unravel_index(int(np.argmax(c)), c.shape)
+    H, W = c.shape
+
+    def sub(m, z, p):
+        den = m - 2 * z + p
+        return 0.5 * (m - p) / den if den < 0 else 0.0
+    dx = x + sub(c[y, (x - 1) % W], c[y, x], c[y, (x + 1) % W])
+    dy = y + sub(c[(y - 1) % H, x], c[y, x], c[(y + 1) % H, x])
+    return (dx - W if dx > W / 2 else dx), (dy - H if dy > H / 2 else dy)
+
+
+def focus_shift(frames, wd_mm):
+    """Image shift with focus, (dx, dy) pixels per mm of working distance. A beam that is not centred in the
+    aperture moves the image sideways in proportion to the defocus, so the frames of a stack do not lie exactly on
+    top of each other. Cross-correlation between neighbouring frames, median over the pairs."""
+    wd = np.asarray(wd_mm, float)
+    order = np.argsort(wd)
+    small = [cv2.GaussianBlur(cv2.resize(np.asarray(frames[i], np.float32), None, fx=0.5, fy=0.5,
+                                         interpolation=cv2.INTER_AREA), (0, 0), 1.5) for i in order]
+    rates = []
+    for a, b, wa, wb in zip(small[:-1], small[1:], wd[order][:-1], wd[order][1:]):
+        if wb > wa:
+            dx, dy = _offset(a, b)
+            rates.append((2 * dx / (wb - wa), 2 * dy / (wb - wa)))
+    return tuple(float(v) for v in np.median(np.array(rates), 0)) if rates else (0.0, 0.0)
+
+
+def _moved(img, dx, dy, border=cv2.BORDER_REPLICATE, interp=cv2.INTER_LINEAR):
+    """img moved by (dx, dy) pixels: what was at (x, y) is at (x + dx, y + dy)."""
+    M = np.float32([[1, 0, dx], [0, 1, dy]])
+    return cv2.warpAffine(img, M, img.shape[::-1], flags=interp, borderMode=border)
+
+
+def run(frames, wd_mm, pix_um, dof_um, start=None, note=None, final=None, **kw):
     """Whole method on a lazily grabbed grid. frames[i] grabs grid point i at wd_mm[i] (rising).
+    final: grid index of the frame the result must fit pixel for pixel (the scorer compares with the last frame
+    grabbed); default: the last one this function asked for. The stack is registered to it (focus_shift).
     Returns dict(height_um, src (grid index reported per pixel), used (grid indices in the model and above),
     n_balls, bottom (grid index), top_um)."""
     p = {**PARAMS, **kw}
@@ -377,7 +419,13 @@ def run(frames, wd_mm, pix_um, dof_um, start=None, note=None, **kw):
     idx = np.asarray(recon)
     if note:
         note("bottom found, %d frames; building the height model" % len(idx))
-    m = model(np.stack([frames[i] for i in idx]), wd[idx], pix_um, **kw)
+    stack = [np.asarray(frames[i]) for i in idx]
+    rate = focus_shift(stack, wd[idx])
+    ref = float(wd[idx[0]])                                           # register the stack to its top frame
+    stack = [_moved(f, -rate[0] * (wd[i] - ref), -rate[1] * (wd[i] - ref)) for f, i in zip(stack, idx)]
+    m = model(np.stack(stack), wd[idx], pix_um, **kw)
+    del stack
+    asked = [int(idx[0])]
     base = float(wd[idx].max())                                       # heights are relative to the lowest frame
     used = list(idx)
     # step 4: the stack has to reach the top of the tallest ball
@@ -385,13 +433,24 @@ def run(frames, wd_mm, pix_um, dof_um, start=None, note=None, **kw):
     while (base - wd[used[0]]) * 1e3 + dof_um / 2 < m["top_um"] and used[0] - F >= 0:
         used.insert(0, used[0] - F)
         frames[used[0]]
+        asked.append(int(used[0]))
         extra += 1
         if note:
             note("tall ball: extra frame %d towards %.1f um" % (extra, m["top_um"]))
     used = np.asarray(used)
     fh = ((base - wd[used]) * 1e3).astype(np.float32)
-    src = used[np.abs(m["height_um"][None] - fh[:, None, None]).argmin(0)]
-    return dict(height_um=m["height_um"], src=src, used=[int(i) for i in used], n_balls=len(m["balls"]),
+    height = m["height_um"]
+    # the model is in the pixel frame of the top frame of the first stack: move it to the final frame
+    last = wd[int(final)] if final is not None else (wd[asked[-1]] if extra else None)
+    shift = (0.0, 0.0)
+    if last is not None and abs(last - ref) > 0:
+        shift = (rate[0] * (last - ref), rate[1] * (last - ref))
+        height = _moved(height, shift[0], shift[1])
+    src = used[np.abs(height[None] - fh[:, None, None]).argmin(0)]
+    m["height_um"] = height
+    m["shift_px_per_um"] = [float(rate[0]) * 1e-3, float(rate[1]) * 1e-3]
+    return dict(height_um=m["height_um"], src=src, shift_px_per_um=m["shift_px_per_um"], shift_px=[float(v) for v in shift],
+                registered_to_wd_mm=float(last if last is not None else ref), used=[int(i) for i in used], n_balls=len(m["balls"]),
                 n_big=m["n_big"], bottom=int(bottom), top_um=m["top_um"], extra_frames=extra)
 
 
