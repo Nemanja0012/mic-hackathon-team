@@ -111,6 +111,38 @@ def test_upload_zip_without_folder(client):
     assert wait_done(client, r.json()["job_id"])["detector"] == "both"
 
 
+def challenge_export_zip(n=3, folder=False):
+    """The challenge's own export (up2 sample sets): no kind, no frames[].file, image_px, "<i>_wd..." names."""
+    meta = {"label": "S2-a_seed2", "task": "S2-a", "seed": 2, "image_px": [256, 192], "n_frames": n,
+            "frames": [{"frame": i, "height_um": -i * 0.9, "wd_mm": 5.0 + i * 0.002} for i in range(n)]}
+    buf, prefix = io.BytesIO(), ("set/" if folder else "")
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(prefix + "meta.json", json.dumps(meta))
+        for i in range(n):
+            b = io.BytesIO()
+            Image.fromarray(np.full((192, 256), 100 + 20 * i, np.uint8)).save(b, "PNG")
+            zf.writestr(prefix + f"{i:02d}_wd{5.0 + i * 0.002:.4f}mm.png", b.getvalue())
+    return buf.getvalue()
+
+
+def test_upload_challenge_export(client):
+    for folder in (False, True):
+        r = client.post("/api/jobs", data={"kind": "s2"}, files={"file": ("test.zip", challenge_export_zip(folder=folder))})
+        assert r.status_code == 200, r.text
+        s = wait_done(client, r.json()["job_id"])
+        assert s["status"] == "done" and s["mock"] is False, s
+    r = client.post("/api/jobs", data={"kind": "s3"}, files={"file": ("test.zip", challenge_export_zip())})
+    assert r.status_code == 400 and "focus_stack" in r.text   # an S2 export is still refused on the S3 tab
+
+
+def test_normalize_meta_keeps_interface_format():
+    from app.pipeline import normalize_meta
+    meta = {"kind": "focus_stack", "task": "S2-a", "image_size": [4, 4], "frames": [{"file": "frames/000.png", "wd_mm": 5.0}]}
+    assert normalize_meta(meta, ["frames/000.png", "meta.json"]) == meta
+    amb = {"task": "S2-a", "frames": [{"frame": 0, "wd_mm": 5.0}]}
+    assert "file" not in normalize_meta(amb, ["00_a.png", "frames/00_b.png"])["frames"][0]   # ambiguous: no guess
+
+
 def test_bad_requests(client):
     z = frame_set_zip()
     cases = [

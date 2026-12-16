@@ -17,7 +17,9 @@ export async function inspectStack(file, kind, signal, progress) {
   const names = Object.keys(files).filter(n => /^(?:[^/]+\/)?meta\.json$/.test(n));
   if (names.length !== 1) throw Error("Choose one frame set with a single meta.json at the root or one folder down.");
   const prefix = names[0].slice(0, -9);
-  const m = JSON.parse(new TextDecoder().decode(files[names[0]]));
+  let m;
+  try { m = JSON.parse(new TextDecoder().decode(files[names[0]])); } catch { throw Error("meta.json is not valid JSON."); }
+  m = normalizeMeta(m, Object.keys(files), prefix);
   const s2 = kind === "s2";
   const expected = s2 ? "focus_stack" : "tilt_series";
   if (m?.kind !== expected || (m.task && !String(m.task).toLowerCase().startsWith(kind)))
@@ -48,4 +50,34 @@ export async function inspectStack(file, kind, signal, progress) {
     }
     return { meta: m, size, wds, urls };
   } catch (e) { cleanup(); throw e; }
+}
+
+// Also accept the challenge export (the up2 sample sets): no kind, no frames[].file, image_px.
+// Mirrors normalize_meta in server/app/pipeline.py.
+export function normalizeMeta(meta, names, prefix = "") {
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return meta;
+  const m = { ...meta };
+  const task = String(m.task || "").toLowerCase().slice(0, 2);
+  const kinds = { s2: "focus_stack", s3: "tilt_series" };
+  if (!("kind" in m) && kinds[task]) m.kind = kinds[task];
+  if (!("image_size" in m) && Array.isArray(m.image_px)) m.image_size = m.image_px;
+  if (Array.isArray(m.frames) && m.frames.some(f => f && typeof f === "object" && !("file" in f))) {
+    const byIndex = new Map(), seen = new Set();
+    for (const n of names) {
+      if (!n.startsWith(prefix) || !/\.(png|jpe?g)$/i.test(n)) continue;
+      const rel = n.slice(prefix.length);
+      const cut = rel.lastIndexOf("/");
+      const folder = cut < 0 ? "" : rel.slice(0, cut), base = rel.slice(cut + 1);
+      const head = /^(\d+)_/.exec(base);
+      if ((folder !== "" && folder !== "frames") || !head) continue;
+      const k = Number(head[1]);
+      if (seen.has(k)) byIndex.delete(k); else { seen.add(k); byIndex.set(k, rel); }
+    }
+    m.frames = m.frames.map((f, i) => {
+      if (!f || typeof f !== "object" || "file" in f) return f;
+      const idx = f.frame ?? i;
+      return byIndex.has(idx) ? { ...f, file: byIndex.get(idx) } : f;
+    });
+  }
+  return m;
 }

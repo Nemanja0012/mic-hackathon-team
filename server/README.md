@@ -62,6 +62,8 @@ All of these are optional and additive. A client that follows only `INTERFACES.m
   S3 model is 12.5 MB in full and 2.3 MB as the preview. Binary PLY, float32 positions.
 - **Uploads stream to disk** with a size limit (`MAX_UPLOAD_MB`, default 500). They are hashed on the way and
   checked (zip, `meta.json`, `kind` matches S2 or S3) before a job is made. Unzipping refuses unsafe paths.
+  The challenge's own export (no `kind`, no `frames[].file`, frames named `<index>_...png`) is accepted too:
+  `kind` comes from `task` and each frame is matched to its image by index (`pipeline.normalize_meta`).
 - **Old jobs are deleted** after `JOB_TTL_HOURS` (default 24) when finished.
 
 First timings on this machine, mock pipeline, 8 cores: S2 example 0.8 s, S3 example 1.1 s, API tests 4 s. These

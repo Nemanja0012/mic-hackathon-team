@@ -26,6 +26,50 @@ def find_meta(names):
     return min(cands, key=len) if cands else None
 
 
+_TASK_KIND = {"s2": "focus_stack", "s3": "tilt_series"}
+
+
+def normalize_meta(meta: dict, names, prefix: str = "") -> dict:
+    """Accept the challenge export too (the up2 sample sets): no kind, no frames[].file, image_px.
+    kind comes from task (S2 -> focus_stack, S3 -> tilt_series). A frame without a file is matched by its
+    index to an image named "<index>_..." next to meta.json or in frames/. Returns a new dict; meta in the
+    INTERFACES.md format comes back unchanged."""
+    if not isinstance(meta, dict):
+        return meta
+    m = dict(meta)
+    task = str(m.get("task") or "").lower()[:2]
+    if "kind" not in m and task in _TASK_KIND:
+        m["kind"] = _TASK_KIND[task]
+    if "image_size" not in m and isinstance(m.get("image_px"), list):
+        m["image_size"] = m["image_px"]
+    frames = m.get("frames")
+    if isinstance(frames, list) and any(isinstance(f, dict) and "file" not in f for f in frames):
+        by_index, seen = {}, set()
+        for n in names:
+            rel = n[len(prefix):] if n.startswith(prefix) else None
+            if rel is None or not rel.lower().endswith((".png", ".jpg", ".jpeg")):
+                continue
+            folder, _, base = rel.rpartition("/")
+            head = base.split("_", 1)[0]
+            if folder not in ("", "frames") or "_" not in base or not head.isdigit():
+                continue
+            k = int(head)
+            if k in seen:
+                by_index.pop(k, None)   # two images claim one index: ambiguous, leave the frame without a file
+            else:
+                seen.add(k)
+                by_index[k] = rel
+        out = []
+        for i, f in enumerate(frames):
+            if isinstance(f, dict) and "file" not in f:
+                idx = f.get("frame", i)
+                if isinstance(idx, int) and idx in by_index:
+                    f = {**f, "file": by_index[idx]}
+            out.append(f)
+        m["frames"] = out
+    return m
+
+
 def safe_extract(zip_path: Path, dest: Path) -> Path:
     """Extract a frame set. Refuses paths that would leave dest. Returns the folder that holds meta.json."""
     dest = dest.resolve()
@@ -34,10 +78,19 @@ def safe_extract(zip_path: Path, dest: Path) -> Path:
             if not (dest / n).resolve().is_relative_to(dest):
                 raise ValueError("the zip contains an unsafe path")
         zf.extractall(dest)
-        meta_name = find_meta(zf.namelist())
+        names = zf.namelist()
+        meta_name = find_meta(names)
     if meta_name is None:
         raise ValueError("meta.json not found in the zip")
-    return (dest / meta_name).parent
+    meta_path = dest / meta_name
+    try:
+        meta = json.loads(meta_path.read_text())
+        fixed = normalize_meta(meta, names, meta_name[:-len("meta.json")])
+        if fixed != meta:   # the loaders read meta.json from disk, so write the filled-in version back
+            meta_path.write_text(json.dumps(fixed, indent=1))
+    except (OSError, ValueError):
+        pass   # left for the solver to report
+    return meta_path.parent
 
 
 def _import_reconstruction(name: str):
