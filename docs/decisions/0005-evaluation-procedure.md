@@ -150,5 +150,8 @@ Memory per episode is the first limit, then CPU threads. Measured on the harness
   counted at its scan time, so our computation between frames costs score there and costs nothing on the harness. The
   harness is a proxy. A twin backend for `bench.eval` (several twin processes, one per worker) is the next step, and
   the val-fast numbers on the harness should be checked against it.
+- The harness ignores the detector brightness and contrast (`AP_BRIGHTNESS`, `AP_CONTRAST`): frames at 46/46 are
+  byte-identical to 50/50 (found by a separate check on the stack acquisition, not repeated here). Those settings,
+  and anything else that only changes the image on the twin, can only be tested on the twin.
 - S3 is not part of val-fast yet. An S3 episode on the harness takes up to about 20 minutes and 2 GB, so it needs its
   own, rarer evaluation.
