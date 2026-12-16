@@ -9,7 +9,9 @@ import json
 import os
 import sys
 import threading
+import time
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -78,15 +80,62 @@ def active_runs() -> int:
     return n
 
 
+@contextmanager
+def _exclusive_lock(f):
+    """Hold an exclusive lock on the open file `f` until the block ends. fcntl exists only on Linux and macOS;
+    on Windows lock the file's first byte with msvcrt, retrying until the other run lets go."""
+    if os.name == "nt":
+        import msvcrt
+        while True:
+            try:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)   # LK_LOCK itself gives up after about 10 s
+                break
+            except OSError:
+                time.sleep(1.0)
+        try:
+            yield
+        finally:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
 def run_job(run_dir: str) -> None:
     """Worker-process entry: wait for the single bench slot, then play the episode."""
-    import fcntl
     _, _, run = _bench()
     lock = Path(run.runs_dir()) / ".bench.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock, "w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+    with open(lock, "w") as f, _exclusive_lock(f):
         run.execute_run(run_dir)
+
+
+def mark_failed_on_crash(run_dir: str):
+    """A done-callback for the submitted future. execute_run records solver errors itself, but a crash before or
+    around it (an import error in the worker, a killed process) only reaches the future: without this the run
+    would stay `queued` for ever. Marks a still-unfinished run as failed with the exception text."""
+    def callback(fut):
+        if fut.cancelled():
+            return                                  # pool shut down: recover_interrupted() handles it at startup
+        exc = fut.exception()
+        if exc is None:
+            return
+        try:
+            _, _, run = _bench()
+            info = run.read_run(Path(run_dir))
+            if info is not None and info.get("status") in ("queued", "running"):
+                info.update(status="failed", error="bench worker crashed: %s: %s" % (type(exc).__name__, exc),
+                            finished=run.now_iso())
+                run.write_run(Path(run_dir), info)
+        except Exception:                           # a callback must never raise into the pool's thread
+            pass
+    return callback
 
 
 class StartRequest(BaseModel):
@@ -116,7 +165,8 @@ def start(req: StartRequest, request: Request):
         d = run.prepare_run(req.solver, req.task, req.seed, req.params)
     except ValueError as e:
         raise _err(400, str(e))
-    bench_pool(request.app).submit(run_job, str(d))
+    fut = bench_pool(request.app).submit(run_job, str(d))
+    fut.add_done_callback(mark_failed_on_crash(str(d)))
     return {"run_id": run.read_run(d)["run_id"]}
 
 
