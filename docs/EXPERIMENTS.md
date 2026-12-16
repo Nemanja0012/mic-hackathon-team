@@ -144,3 +144,52 @@ EDMORE practice, two previously explored seeds, two magnifications per seed. Run
 |S2-d|17|Current|22|8.437|56.744|128.212|0.0054765|
 |S2-d|23|Petar|23|9.894|28.569|135.099|0.0023332|
 |S2-d|23|Current|22|6.562|66.198|128.219|0.0081873|
+
+## 2026-12-16 | Adaptive dual-detector S2 practice
+
+Use the MLM3 environment from the repository root. Run `python adaptive.py 17`
+and `python adaptive.py 23`, then `python adaptive_report.py 17` and
+`python adaptive_report.py 23`. The paired comparison needs the earlier
+silk-paired/paired.csv and runs with `python adaptive_compare.py`.
+A private twin reuses static geometry. Each exposure has its own detector
+response and noise. Keep outputs outside git in ../adaptive-results.
+Completed runs are reused. Archive them before repeating a run.
+
+Nine InLens scouts cover the nominal challenge relief plus margins. Local
+focus peaks estimate the lower and upper textured surfaces. Quantiles
+suppress outliers but can miss isolated tips. Sparse evidence retains the
+whole search envelope. Paired InLens and SE2 focal planes use the nominal
+20 µm aperture DOF to choose spacing. Signed height increases toward the
+column. Height zero is the largest main-stack WD. Dark pores in the paper
+use SE2 sharpness inside the InLens mask, falling back to the lowest plane.
+AIF picks actual InLens pixels for tin and SE2 pixels for silk. The height
+refinement combines ABCD quadrants at two WDs using a shared per-pixel
+blend and screened slope integration. No practice truth enters reconstruction.
+The report verifies pixel and WD provenance and removes one global height
+offset for validation. Error plots clip at the 97th percentile of absolute
+error. RMS includes all pixels.
+
+Matched paper results averaged over practice seeds 17 and 23
+
+| Task | Frames old / new | Focus % old / new | RMS µm old / dual / dual + BSD | Score old / new |
+|---|---|---|---|---|
+| S2-c | 16 / 22 | 96.14 / 97.25 | 9.793 / 9.551 / 8.615 | .008405 / .009240 |
+| S2-d | 22 / 42 | 61.47 / 77.27 | 7.500 / 6.814 / 6.108 | .006832 / .008959 |
+
+Old means the previous SE2 stack with InLens and BSD endpoints, including
+a final control frame. New scores the last co-located BSD frame. Two
+practice seeds informed development. Generalization to hidden seeds is open.
+
+Tin uses the weaker structure-tensor eigenvalue to reduce false line focus
+peaks. A separate 12-frame coordinate search tunes the X and Y stigmators
+in 4 and 1.5 unit steps after scouting. Reacquire all planes if settings
+change. Built-in automatic stigmation timed out at 240 s in a separate trial.
+
+| Task | Frames | Pairs | Step µm | Focus % before / tuned | Tuned RMS µm dual / dual + BSD |
+|---|---|---|---|---|---|
+| S2-a | 47 | 9 | 2.625 | 77.13 / 98.70 | .711 / .289 |
+| S2-b | 59 | 15 | 1.1875 | 5.06 / 95.46 | .833 / .417 |
+
+Run adaptive_export.py after both reports to write the TIFF archive. The
+report uses tuned/ for tin and final/ for paper. The earlier untuned tin
+series in final/ can be inspected locally with the --baseline report flag.

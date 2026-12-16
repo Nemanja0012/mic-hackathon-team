@@ -5,7 +5,7 @@ from scipy.ndimage import gaussian_filter
 from scipy.sparse import coo_matrix,diags
 from scipy.sparse.linalg import spsolve
 
-def refine(base,lens,mask,bsd,angle,pitch,d):
+def refine(base,lens,mask,bsd,angle,pitch,d,max_height=60,length=2.):
     # Approximate offset by the low tail and equalize the upper quartiles.
     # No assumption that a shaded pore has equal brightness in the four quadrants.
     b=bsd.astype(np.float32)
@@ -46,12 +46,12 @@ def refine(base,lens,mask,bsd,angle,pitch,d):
         weight=np.minimum(v[left],v[right])*np.exp(-((edge[left]-edge[right])/35)**2)
         weight[(m[left]+m[right])>0]=0
         weight*=np.exp(-((z[left]-z[right])/4)**2)
-        w=weight.ravel()*(2.0/px)**2
+        w=weight.ravel()*(length/px)**2
         rhs[i]-=w*target
         rhs[j]+=w*target
         rr.extend([i,j,i,j]);cc.extend([i,j,j,i]);vv.extend([w,w,-w,-w])
     mat=coo_matrix((np.concatenate(vv),(np.concatenate(rr),np.concatenate(cc))),shape=(z.size,z.size)).tocsc()
     sol=spsolve(mat+diags(np.ones(z.size),format='csc'),rhs).reshape(z.shape)
     delta=cv2.resize((sol-z).astype(np.float32),(W,H),interpolation=cv2.INTER_LINEAR)
-    h=np.where(mask,0.,np.clip(base+delta,0,60)).astype(np.float32)
+    h=np.where(mask,0.,np.clip(base+delta,0,max_height)).astype(np.float32)
     return h,dict(bsd_low=lo.tolist(),bsd_scale=scale.tolist(),mask_fraction=float(mask.mean()))
