@@ -72,9 +72,9 @@ def test_busy_and_cancel(client, offline):
 def test_algorithms_can_be_picked(client, offline):
     from app.sem_api import _with_params, load_presets
     s2 = {a["name"]: a for a in client.get("/api/sem/algorithms?stage=s2").json()["algorithms"]}
-    assert list(s2) == ["petar_notechnicalskill"] and s2["petar_notechnicalskill"]["default"] is True      # "offered"
+    assert list(s2) == ["petar_notechnicalskill", "silk_edges"] and s2["petar_notechnicalskill"]["default"] is True      # "offered"
     presets = load_presets()["s2"]
-    assert [presets[t]["solver"] for t in ("S2-a", "S2-b", "S2-c", "S2-d")] == ["petar_notechnicalskill"] * 2 + ["s2_subframe_fit"] * 2
+    assert [presets[t]["solver"] for t in ("S2-a", "S2-b", "S2-c", "S2-d")] == ["petar_notechnicalskill"] * 2 + ["silk_edges"] * 2
     assert s2["petar_notechnicalskill"]["summary"] and "step_um" in s2["petar_notechnicalskill"]["params"]
     s3 = {a["name"] for a in client.get("/api/sem/algorithms?stage=s3").json()["algorithms"]}
     assert s3 == {"s3_tilt_series", "s3_topview_baseline"}
