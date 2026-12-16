@@ -30,7 +30,7 @@ from scipy import ndimage as ndi
 PARAMS = dict(sigma=1.0, window=21, iso_window=25, ds=4, det_ds=4, det="texture", tex_thr=0.2, conf_thr=0.35,
               min_blob_px=12, rim_off=16.0, rim_min=0.3, refine="ray", refine_span=30, nest_frac=1.0, r_bias=-0.5,
               plane_conf=0.5, plane_margin=20,
-              bright_thr=0.5, bright_min_r=2.0, bright_r_add=-1.0, arc_min_frac=0.02, arc_res=3.0,
+              bright_thr=0.5, bright_min_r=2.0, bright_r_add=-1.0, arc_min_frac=0.02, arc_res=3.0, arc_min_pts=50, arc_area_tol=10.0,
               F=3, CLIMB=1, DOWN=1, UP=2, TAU=0.01, OPEN=2)
 
 
@@ -202,6 +202,16 @@ def fit_plane(h, w, iters=6):
     return coef[0] + coef[1] * (gx / h.shape[1] - 0.5) + coef[2] * (gy / h.shape[0] - 0.5)
 
 
+def _disc_area_inside(cy, cx, R, H, W):
+    """Pixels of the disc (cy, cx, R) that lie inside an H x W image."""
+    y0, y1 = int(max(cy - R, 0)), int(min(cy + R + 1, H))
+    x0, x1 = int(max(cx - R, 0)), int(min(cx + R + 1, W))
+    if y1 <= y0 or x1 <= x0:
+        return 0
+    gy, gx = np.ogrid[y0:y1, x0:x1]
+    return int(((gy - cy) ** 2 + (gx - cx) ** 2 < R * R).sum())
+
+
 def bright_balls(frame, p):
     """Balls as bright discs in one frame: list of (cy, cx, R) in pixels, and the bright mask."""
     g = cv2.GaussianBlur(np.asarray(frame, np.float32), (0, 0), 1.0)
@@ -229,16 +239,20 @@ def bright_balls(frame, p):
         yy, xx = yy + sl[0].start, xx + sl[1].start
         inner = (yy > 0) & (xx > 0) & (yy < H - 1) & (xx < W - 1)
         yy, xx = yy[inner].astype(float), xx[inner].astype(float)
-        if len(yy) < 50:
+        npts = int(p["arc_min_pts"])
+        if len(yy) < npts:
             continue
         keep = np.ones(len(yy), bool)
         for _ in range(6):                                   # small balls touching the arc are outliers
             cy, cx, R = _circfit(yy[keep], xx[keep])
             res = np.abs(np.hypot(yy - cy, xx - cx) - R)
             keep = res < max(2.0, 2.5 * 1.4826 * np.median(res[keep]))
-            if keep.sum() < 50:
+            if keep.sum() < npts:
                 break
-        if keep.sum() >= 50 and np.median(res[keep]) < p["arc_res"] and keep.mean() > 0.5:
+        # the arc must be a good circle, and the blob must be what that circle leaves inside the image
+        inside = np.pi * R * R if R < 1 else float(_disc_area_inside(cy, cx, R, H, W))
+        if (keep.sum() >= npts and np.median(res[keep]) < p["arc_res"] and keep.mean() > 0.5
+                and abs(mm.sum() - inside) < p["arc_area_tol"] * max(inside, 1.0)):
             balls.append((float(cy), float(cx), float(R + 0.5)))
             arc[i] = True
     dt = cv2.distanceTransform((m & ~arc[L]).astype(np.uint8), cv2.DIST_L2, 5)
