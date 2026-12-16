@@ -1,7 +1,7 @@
 // Connect to GeminiSEM: pick a sample on the microscope and a challenge preset, see the parameters, and start an
 // acquisition. The browser only talks to our server (/api/sem/...), never to the microscope. The run itself is a
 // bench run, so progress, cancel and the result are on the run screen (#/run/<id>).
-import { semStatus, semSamples, semPresets, semAcquire } from "./bench-api.js";
+import { semStatus, semSamples, semPresets, semAlgorithms, semAcquire } from "./bench-api.js";
 import { icons } from "./icons.js";
 import { labelOf } from "./units.js";
 
@@ -40,7 +40,11 @@ export function showSem(app, stage) {
         <div id="sem-presets" class="hint">pick a sample</div>
       </div>
       <div class="box">
-        <h2>${icons.sliders} 3. Parameters</h2>
+        <h2>${icons.flask} 3. Algorithm</h2>
+        <label class="field"><span class="name">Which script records and reconstructs</span>
+          <select id="sem-algo"></select></label>
+        <p id="sem-algo-about" class="hint"></p>
+        <h2 style="margin-top:1rem">${icons.sliders} 4. Parameters</h2>
         <div id="sem-fixed"></div>
         <div id="sem-params" class="hint">pick a preset</div>
         <div class="row" style="margin-top:0.8rem">
@@ -58,13 +62,14 @@ export function showSem(app, stage) {
 
   const $ = (id) => document.getElementById(id);
   let stopped = false, timer = null, online = false, busy = null;
-  let samples = [], presets = [], sample = null, preset = null;
+  let shownParams = {};
+  let samples = [], presets = [], algorithms = [], sample = null, preset = null, algo = null;
 
   $("sem-back").onclick = () => { location.hash = "#/"; };
   $("sem-retry").onclick = () => check();
 
   function refreshRun() {
-    $("sem-run").disabled = !(online && !busy && preset);
+    $("sem-run").disabled = !(online && !busy && preset && algo);
   }
 
   async function check() {
@@ -101,7 +106,7 @@ export function showSem(app, stage) {
   async function loadLists() {
     $("sem-setup").hidden = false;
     try {
-      [samples, presets] = await Promise.all([semSamples(stage), semPresets(stage)]);
+      [samples, presets, algorithms] = await Promise.all([semSamples(stage), semPresets(stage), semAlgorithms(stage)]);
     } catch (e) {
       $("sem-samples").textContent = "";
       $("sem-run-error").textContent = e.message;
@@ -132,6 +137,24 @@ export function showSem(app, stage) {
   function pickPreset(task) {
     preset = presets.find((p) => p.task === task) || null;
     if (!preset) { $("sem-fixed").innerHTML = ""; $("sem-params").textContent = "pick a preset"; refreshRun(); return; }
+    // The algorithm list: the preset's own first. Picking another keeps the preset's task and sample.
+    const usable = algorithms.filter((a) => !a.error);
+    const keep = algo && usable.some((a) => a.name === algo.name) ? algo.name : preset.default_solver;
+    $("sem-algo").innerHTML = usable.map((a) => `<option value="${esc(a.name)}" ${a.name === keep ? "selected" : ""}>${esc(a.name)}${a.name === preset.default_solver ? " (preset default)" : ""}</option>`).join("");
+    $("sem-algo").onchange = () => showParams();
+    const broken = algorithms.filter((a) => a.error);
+    if (broken.length) $("sem-run-error").textContent = "Not loadable: " + broken.map((a) => a.name + " (" + a.error + ")").join("; ");
+    showParams();
+  }
+
+  function showParams() {
+    algo = algorithms.find((a) => a.name === $("sem-algo").value) || null;
+    if (!algo) { $("sem-params").textContent = "No algorithm is registered for this stage."; preset && refreshRun(); $("sem-run").disabled = true; return; }
+    $("sem-algo-about").textContent = algo.summary || "No description (add a README.md to solvers/" + algo.name + "/).";
+    // this algorithm's defaults, then the preset's values for the parameters it knows
+    const known = Object.keys(algo.params);
+    const params = { ...algo.params, ...Object.fromEntries(Object.entries(preset.overrides || {}).filter(([k]) => known.includes(k))) };
+    shownParams = params;
     const fixed = s2
       ? [["High tension", preset.kv + " kV"], ["Magnification", Number(preset.mag).toLocaleString("en-US") + "×"],
          ["Target resolution", preset.target_nm + " nm"], ["Relief", preset.relief_um + " µm"],
@@ -140,16 +163,16 @@ export function showSem(app, stage) {
          ["Scored views", "tilt 0 to 60°, all rotations"]];
     $("sem-fixed").innerHTML = `<table class="runs-table compact"><caption>${s2 ? "Fixed by the task" : "Task"}</caption>
       ${fixed.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>`;
-    const note = preset.proposed ? `<p class="hint">The brief gives no kV, magnification or tilt angles for S3. These are our defaults: change them as needed. Views are tilt:rotation in degrees (tilt −4 to 70).</p>` : "";
+    const note = preset.proposed && algo.name === preset.default_solver ? `<p class="hint">The brief gives no kV, magnification or tilt angles for S3. These are our defaults: change them as needed. Views are tilt:rotation in degrees (tilt −4 to 70).</p>` : "";
     $("sem-params").className = "";
-    $("sem-params").innerHTML = `${note}<table class="runs-table compact"><caption>Editable (solver ${esc(preset.solver)})</caption>
-      ${Object.entries(preset.params).map(([k, v]) => paramRow(k, v)).join("")}</table>`;
+    $("sem-params").innerHTML = `${note}<table class="runs-table compact"><caption>Editable (${esc(algo.name)})</caption>
+      ${Object.entries(params).map(([k, v]) => paramRow(k, v)).join("") || '<tr><td colspan="2" class="hint">This algorithm has no parameters.</td></tr>'}</table>`;
     refreshRun();
   }
 
   function readParams() {
     const out = {};
-    for (const [key, def] of Object.entries(preset.params)) {
+    for (const [key, def] of Object.entries(shownParams)) {
       const el = $("sp-" + key);
       if (!el) continue;
       if (typeof def === "boolean") out[key] = el.checked;
@@ -165,7 +188,7 @@ export function showSem(app, stage) {
     $("sem-run-error").textContent = "";
     $("sem-run-state").textContent = "Starting...";
     try {
-      const { run_id } = await semAcquire(preset.task, Number($("sem-seed").value), readParams());
+      const { run_id } = await semAcquire(preset.task, Number($("sem-seed").value), readParams(), algo.name);
       if (!stopped) location.hash = "#/run/" + run_id;
     } catch (e) {
       $("sem-run-error").textContent = e.message;
