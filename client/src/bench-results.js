@@ -5,7 +5,7 @@ import { showViewer } from "./viewer.js";
 import { icons } from "./icons.js";
 import { labelOf } from "./units.js";
 import { when } from "./time.js";
-import { mapPanels, attachPixelReadout, errorLegend } from "./maps.js";
+import { mapPanels, attachPixelReadout, errorLegend, loadPixelSize } from "./maps.js";
 
 const POLL_MS = 1000;
 const SCORE_KEYS = ["score", "in_focus_fraction", "height_rms_nm", "f_score", "precision", "recall", "tau_nm",
@@ -17,24 +17,26 @@ function fmt(v) {
   return String(v);
 }
 
-function scoreCard(score) {
-  if (!score) return '<h2>Score</h2><p class="hint">no score yet</p>';
-  const rows = SCORE_KEYS.filter((k) => score[k] !== undefined);
-  return `<table class="runs-table compact"><caption>Score</caption><tr><th>Measure</th><th>Value</th></tr>${rows.map((k) => `<tr><td>${labelOf(k)}</td><td><b>${fmt(score[k])}</b></td></tr>`).join("")}</table>`;
-}
-
-// The run's parameters as a table: task, solver, seed and the two times, with units in [ ].
-function infoTable(run) {
-  const rows = [
+// One table for the whole run, in three groups: how it was run (setup), the solver's parameters, and the score.
+// Units go in square brackets: "height rms [nm]".
+function summaryTable(run) {
+  const setup = [
     ["task", run.task], ["solver", run.solver], ["seed", run.seed],
     ["started", run.created ? when(run.created) : null],
     ["instrument time [s]", run.instrument_time_s != null ? run.instrument_time_s.toFixed(1) : null],
     ["wall time [s]", run.wall_time_s != null ? run.wall_time_s.toFixed(1) : null],
   ].filter(([, v]) => v !== null && v !== undefined && v !== "");
-  const params = Object.entries(run.params || {});
-  return `<table class="runs-table compact"><caption>Image details</caption><tr><th>Parameter</th><th>Value</th></tr>
-    ${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}
-    ${params.map(([k, v]) => `<tr><td>${labelOf(k)}</td><td>${fmt(v)}</td></tr>`).join("")}</table>`;
+  const params = Object.entries(run.params || {}).map(([k, v]) => [labelOf(k), fmt(v)]);
+  const score = run.score ? SCORE_KEYS.filter((k) => run.score[k] !== undefined)
+    .map((k) => [labelOf(k), `<b>${fmt(run.score[k])}</b>`]) : [];
+  const group = (title, rows) => rows.length
+    ? `<tr class="group"><th colspan="2">${title}</th></tr>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}`
+    : "";
+  return `<table class="runs-table compact summary"><caption>Quality report</caption>
+    <tr><th>Parameter</th><th>Value</th></tr>
+    ${group("Setup", setup)}${group("Solver parameters", params)}
+    ${score.length ? group("Score", score) : '<tr class="group"><th colspan="2">Score</th></tr><tr><td colspan="2" class="hint">no score yet</td></tr>'}
+  </table>`;
 }
 
 export function showBenchResults(app, runId) {
@@ -44,7 +46,7 @@ export function showBenchResults(app, runId) {
         <span class="grow">Run <code>${runId}</code> <span class="status" id="status">checking...</span></span>
         <button id="new" class="btn">${icons.plus} New run</button>
       </div>
-      <div class="run-summary"><div id="info"></div><div id="run-score"></div></div>
+      <div class="run-summary"><div id="info"></div></div>
       <p id="error" class="error"></p>
     </div>
     <div id="result"></div>`;
@@ -70,7 +72,7 @@ export function showBenchResults(app, runId) {
     if (stopped) return;
     $("status").textContent = run.status;
     $("status").className = "status " + run.status;
-    $("info").innerHTML = infoTable(run);
+    $("info").innerHTML = summaryTable(run);
 
     if (run.status === "failed") {
       $("error").textContent = run.error || "The run failed without a message.";
@@ -86,20 +88,23 @@ export function showBenchResults(app, runId) {
 
   function render(run) {
     const box = $("result");
-    const files = run.files || [];
-    $("run-score").innerHTML = scoreCard(run.score);
+    const files = (run.files || []).map((f) => f.replace(/\\/g, "/"));   // a Windows server lists paths with backslashes
+    $("info").innerHTML = summaryTable(run);                  // the score arrives with the finished run
     if (run.status !== "done") return null;
     if (run.task.startsWith("S2")) {
       const hasErr = files.includes("diagnostics/height_error.png");
       const lim = run.diagnostics && run.diagnostics.height_error_p99_um;
-      const extra = hasErr ? `<div class="box"><h2>${icons.alert} Height error (practice seeds)</h2><img src="${runFileUrl(runId, "diagnostics/height_error.png")}" alt="height error">${errorLegend(lim)}</div>` : "";
+      const extra = hasErr ? `<div class="box"><h2>${icons.alert} Height error (practice seeds)</h2><img class="pixmap" src="${runFileUrl(runId, "diagnostics/height_error.png")}" alt="height error">${errorLegend(lim)}</div>` : "";
       box.innerHTML = mapPanels({
         imageUrl: runFileUrl(runId, "result/image.png"),
         heightUrl: runFileUrl(runId, "result/height_preview.png") + "?colours=2",   // bump when the server's colours change
         wdUrl: `/api/runs/${encodeURIComponent(runId)}/wd_preview.png?colours=2`,
         ranges: run.color_ranges, extra,
       });
-      attachPixelReadout(box, (x, y) => `/api/runs/${encodeURIComponent(runId)}/pixel?x=${x}&y=${y}`);
+      // the scale bar needs the pixel size from meta.json, so read that first (no meta.json: no scale bar)
+      const pixelUrl = (x, y) => `/api/runs/${encodeURIComponent(runId)}/pixel?x=${x}&y=${y}`;
+      const scaleOf = files.includes("meta.json") ? loadPixelSize(runFileUrl(runId, "meta.json")) : Promise.resolve(null);
+      scaleOf.then((scale) => { if (!stopped) attachPixelReadout(box, pixelUrl, { scale }); });
       return null;
     }
     box.innerHTML = `<div id="viewer-box"></div>`;

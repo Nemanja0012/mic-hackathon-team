@@ -63,7 +63,9 @@ class FakePool:
         self.submitted = []
 
     def submit(self, fn, *args):
+        from concurrent.futures import Future
         self.submitted.append(args)
+        return Future()                 # never finishes, like a run still in the queue
 
 
 def now_iso():
@@ -107,6 +109,44 @@ def test_recover_interrupted_runs(runs_env):
     for rid, want in ((a, "failed"), (b, "failed"), (c, "done")):
         assert run.read_run(run.run_dir_of(rid))["status"] == want
     assert "restart" in run.read_run(run.run_dir_of(a))["error"]
+
+
+def test_worker_crash_marks_the_run_failed(runs_env):
+    """A crash outside execute_run (e.g. an ImportError in the worker) must not leave the run queued for ever."""
+    from concurrent.futures import Future
+    from app import runs_api
+    from bench import run
+    rid = make_run(runs_env, status="queued", created=now_iso())
+    d = run.run_dir_of(rid)
+    fut = Future()
+    fut.add_done_callback(runs_api.mark_failed_on_crash(str(d)))
+    fut.set_exception(ImportError("No module named 'fcntl'"))
+    info = run.read_run(d)
+    assert info["status"] == "failed" and "ImportError" in info["error"] and "fcntl" in info["error"]
+
+
+def test_crash_callback_leaves_finished_and_cancelled_runs_alone(runs_env):
+    from concurrent.futures import Future
+    from app import runs_api
+    from bench import run
+    done = run.run_dir_of(make_run(runs_env, status="done", stamp="20261215T100001Z"))
+    fut = Future()
+    fut.add_done_callback(runs_api.mark_failed_on_crash(str(done)))
+    fut.set_exception(RuntimeError("late"))
+    assert run.read_run(done)["status"] == "done"
+    queued = run.run_dir_of(make_run(runs_env, status="queued", created=now_iso(), stamp="20261215T100002Z"))
+    fut = Future()
+    fut.add_done_callback(runs_api.mark_failed_on_crash(str(queued)))
+    fut.cancel()
+    assert run.read_run(queued)["status"] == "queued"
+
+
+def test_exclusive_lock_is_released(tmp_path):
+    from app import runs_api
+    lock = tmp_path / ".bench.lock"
+    for _ in range(2):                              # a second holder gets it once the first block ends
+        with open(lock, "w") as f, runs_api._exclusive_lock(f):
+            pass
 
 
 def test_bench_pool_is_separate_from_the_job_pool(client):
