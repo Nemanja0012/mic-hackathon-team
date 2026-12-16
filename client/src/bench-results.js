@@ -32,7 +32,7 @@ function summaryTable(run) {
   const group = (title, rows) => rows.length
     ? `<tr class="group"><th colspan="2">${title}</th></tr>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}`
     : "";
-  return `<table class="runs-table compact summary"><caption>Run summary</caption>
+  return `<table class="runs-table compact summary"><caption>Quality report</caption>
     <tr><th>Parameter</th><th>Value</th></tr>
     ${group("Setup", setup)}${group("Solver parameters", params)}
     ${score.length ? group("Score", score) : '<tr class="group"><th colspan="2">Score</th></tr><tr><td colspan="2" class="hint">no score yet</td></tr>'}
