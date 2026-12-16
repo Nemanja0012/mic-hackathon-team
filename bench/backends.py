@@ -1,7 +1,9 @@
 """The microscope behind a run: one adapter, two backends with the same SmartSEM calls.
 
   edmore    option A: the GeminiSEM twin of EDMORE, a separate process reached over its SmartSEM API
-            (SEM_HOST, SEM_PORT; default 127.0.0.1:8400, twin 2 of the team server, kept for the web app).
+            (SEM_HOST and SEM_PORTS, a comma list such as "8400,8500"; default 127.0.0.1:8400, twin 2 of the team
+            server, kept for the web app). One twin is one microscope: one acquisition at a time on each, so the
+            number of ports is the number of acquisitions that can run side by side.
   harness   option B: the challenge harness (mlm3.sem.GeminiSEM), inside the worker process.
 
 Nothing here falls back from one to the other: a run on the twin that cannot reach the twin fails and says so.
@@ -22,8 +24,19 @@ class SemOffline(ConnectionError):
     """The microscope does not answer. The message is for the user."""
 
 
-def address() -> tuple:
-    return os.environ.get("SEM_HOST", "127.0.0.1"), int(os.environ.get("SEM_PORT", "8400"))
+def ports() -> list:
+    """The twins the app may use, in order of preference. SEM_PORTS (comma list), else SEM_PORT, else 8400."""
+    text = os.environ.get("SEM_PORTS") or os.environ.get("SEM_PORT") or "8400"
+    out = []
+    for part in text.replace(";", ",").split(","):
+        part = part.strip()
+        if part.isdigit() and int(part) not in out:
+            out.append(int(part))
+    return out or [8400]
+
+
+def address(port: int | None = None) -> tuple:
+    return os.environ.get("SEM_HOST", "127.0.0.1"), int(port or ports()[0])
 
 
 def default() -> str:
@@ -31,7 +44,7 @@ def default() -> str:
     return b if b in BACKENDS else EDMORE
 
 
-def status(backend: str | None = None, timeout: float = 20.0) -> dict:
+def status(backend: str | None = None, timeout: float = 20.0, port: int | None = None) -> dict:
     """Is the microscope there? Never raises: {"backend", "label", "ok", "error", ...}. On the twin this opens a
     connection and asks for the instrument state (no instrument time, nothing moves). The first answer after a twin
     starts took 14 s on the team server (it compiles its column model), hence the long timeout."""
@@ -47,7 +60,7 @@ def status(backend: str | None = None, timeout: float = 20.0) -> dict:
     if backend != EDMORE:
         out["error"] = "unknown backend: %s" % backend
         return out
-    host, port = address()
+    host, port = address(port)
     out.update(host=host, port=port)
     try:
         mlm3()
@@ -89,15 +102,15 @@ def samples() -> list:
     return [{"name": n, "stub_mm": list(xy), "tasks": sorted(tasks.get(n, []))} for n, xy in STUBS.items()]
 
 
-def open_session(task: str, seed: int, backend: str):
-    """A challenge session on exactly this backend. Raises SemOffline if the twin does not answer."""
+def open_session(task: str, seed: int, backend: str, port: int | None = None):
+    """A challenge session on exactly this backend (and this twin). Raises SemOffline if it does not answer."""
     sem = mlm3()
     if backend == HARNESS:
         return sem.Session(task, seed, backend="harness")
     if backend != EDMORE:
         raise ValueError("backend must be one of: %s" % ", ".join(BACKENDS))
-    st = status(EDMORE)
+    st = status(EDMORE, port=port)
     if not st["ok"]:
         raise SemOffline(st["error"])
-    host, port = address()
+    host, port = address(port)
     return sem.Session(task, seed, backend="edmore", host=host, port=port)

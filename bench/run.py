@@ -221,9 +221,9 @@ def list_files(run_dir: Path) -> list:
 
 
 # ------------------------------------------------------------------------------------------- one episode
-def open_session(task, seed, backend="harness"):
+def open_session(task, seed, backend="harness", port=None):
     """The session of an episode, on exactly the backend asked for (bench/backends.py). Tests replace this."""
-    return backends.open_session(task, seed, backend)
+    return backends.open_session(task, seed, backend, port)
 
 
 def request_cancel(run_dir) -> bool:
@@ -263,7 +263,8 @@ def execute_run(run_dir) -> dict:
         solver = registry.load(info["solver"])
         if (run_dir / "cancel").exists():
             raise RunCancelled("cancelled before it started")
-        s = open_session(task, seed, info["backend"])
+        port = (info.get("microscope") or {}).get("port")       # the twin this acquisition was given
+        s = open_session(task, seed, info["backend"], port) if port else open_session(task, seed, info["backend"])
         ep = Episode(s, run_dir, workdir, spec)
         try:
             from mlm3.sem import CAL

@@ -60,7 +60,11 @@ the frames on the microscope and sends them to the same analysis as an upload. R
   microscope), same `frames/`, `trace.jsonl` and `meta.json` with per-image WD, kV, magnification, pixel size,
   tilt, rotation and stage position, same result screen and score (practice seeds).
 - **Presets are one file**, `app/presets.json`. S2 values are the task's; S3 values are our proposal and editable.
-- **One acquisition at a time.** A second start gets 409 and the name of the run that holds the microscope.
+- **One acquisition at a time on each microscope.** `SEM_PORTS` lists the twins the app may use (default `8400`).
+  With `SEM_PORTS=8400,8500` two acquisitions run side by side, each on its own twin; a start when none is free
+  gets 409 and the names of the runs that hold them. Every extra twin needs its own `sem-twin@N` service and
+  memory: about 1.5 to 3 GB for the twin and as much again for the reconstruction, which runs inside the web
+  app's memory limit (`APP_MEM`, 3G by default).
 - **Cancel** stops the run at its next instrument call. A cancelled, failed or timed-out acquisition never reaches
   the analysis. `BENCH_RUN_TIMEOUT_S` (default 5400) stops a run that takes too long.
 - **S2 aperture:** the run starts on 20 um, a move below 20 um is refused, and a run that ends below it fails.
