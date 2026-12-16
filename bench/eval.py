@@ -4,6 +4,8 @@ parallel, one summary.
     python -m bench.eval --solver s2_subframe_fit                       # S2 on val-fast (10 seeds x 4 tasks)
     python -m bench.eval --solver my_solver --params '{"lam": 40}' --baseline runs/evals/<earlier eval>
     python -m bench.eval --solver my_solver --seeds test                # final numbers only, rarely
+    python -m bench.eval --mode exam                                    # solution.py on SEM twins, as the organisers
+                                                                        # run it (bench/exam.py, docs/decisions/0006)
 
 Each episode runs in its own process (``python -m bench.eval --execute <run folder>``), so a crash or an
 out-of-memory kill loses one episode, not the batch. Such an episode is run once more at the end. Long tasks start
@@ -49,12 +51,12 @@ def total_ram_gb() -> float | None:
         return None
 
 
-def default_workers() -> int:
+def default_workers(peak_gb: float = PEAK_GB, cores: int = CORES_PER_EPISODE) -> int:
     """min((RAM - 2 GB) / 3.5 GB, CPUs / 8), at least 1. On a laptop or a small server memory is the limit; on a big
     shared machine this leaves half of the cores to others (THREADS = 4 per episode)."""
     ram = total_ram_gb()
-    by_ram = int((ram - KEEP_GB) // PEAK_GB) if ram else 1
-    return max(1, min(by_ram, (os.cpu_count() or 1) // CORES_PER_EPISODE))
+    by_ram = int((ram - KEEP_GB) // peak_gb) if ram else 1
+    return max(1, min(by_ram, (os.cpu_count() or 1) // cores))
 
 
 # ------------------------------------------------------------------------------------------- statistics
@@ -188,6 +190,13 @@ def run_batch(run_dirs: list, workers: int, log=print, threads=THREADS) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m bench.eval", description=__doc__.split("\n")[0])
     ap.add_argument("--execute", help=argparse.SUPPRESS)     # internal: play one prepared run folder
+    ap.add_argument("--execute-exam", help=argparse.SUPPRESS)  # internal: one exam episode
+    ap.add_argument("--port", type=int, help=argparse.SUPPRESS)
+    ap.add_argument("--mode", default="proxy", choices=("proxy", "exam"),
+                    help="proxy: a solver on the harness through the bench's instrument proxy (default, fast). "
+                         "exam: solution.py on SEM twins through the organisers' evaluate.py (docs/decisions/0006)")
+    ap.add_argument("--solution", default=None, help="exam mode: the solution file (default: solution.py of the repo)")
+    ap.add_argument("--time-limit", type=float, default=5400.0, help="exam mode: wall-clock limit per seed (s)")
     ap.add_argument("--solver")
     ap.add_argument("--tasks", default="S2", help="family (S2, S3) or a comma list; default S2")
     ap.add_argument("--seeds", default="val-fast", help="%s or a comma list; default val-fast"
@@ -203,6 +212,12 @@ def main(argv=None) -> int:
     if a.execute:
         execute_run(Path(a.execute))
         return 0
+    if a.execute_exam:
+        from .exam import execute_exam
+        execute_exam(Path(a.execute_exam), a.port)
+        return 0
+    if a.mode == "exam":
+        return main_exam(a)
     if not a.solver:
         ap.error("--solver is needed")
     params = json.loads(a.params)
@@ -227,17 +242,55 @@ def main(argv=None) -> int:
             "seeds_name": a.seeds, "workers": workers, "threads": a.threads, "n_episodes": len(run_dirs),
             "batch_wall_s": round(time.time() - t0, 1), "git_commit": (infos[0] or {}).get("git_commit"),
             "created": now_iso(), "run_ids": [i.get("run_id") for i in infos]}
+    return _finish(out, meta, summary, a.baseline)
+
+
+def _finish(out: Path, meta: dict, summary: dict, baseline: str | None) -> int:
     diff = None
-    if a.baseline:
-        b = Path(a.baseline)
+    if baseline:
+        b = Path(baseline)
         base = json.loads(((b / "summary.json") if b.is_dir() else b).read_text())
         diff = paired(summary, base["summary"])
-        meta["baseline"] = str(a.baseline)
+        meta["baseline"] = str(baseline)
     (out / "summary.json").write_text(json.dumps({"meta": meta, "summary": summary, "paired": diff}, indent=2))
     md = markdown(meta, summary, diff)
     (out / "summary.md").write_text(md)
     print("\n" + md)
     return 0 if all(r["failed"] == 0 for r in summary["tasks"].values()) else 1
+
+
+def main_exam(a) -> int:
+    """Exam mode: solution.py through the organisers' evaluate.py on one SEM twin per worker (bench/exam.py)."""
+    from . import exam
+    from .env import REPO_ROOT
+    solution = Path(a.solution or REPO_ROOT / "solution.py").resolve()
+    if not solution.is_file():
+        raise SystemExit("no solution file at %s" % solution)
+    root = Path(a.runs_dir) if a.runs_dir else runs_dir()
+    tasks, seeds = parse_tasks(a.tasks), parse_seeds(a.seeds)
+    if {split_of(s) for s in seeds} & {"test"}:
+        print("note: test seeds. Report these numbers, do not tune on them (docs/decisions/0005).")
+    workers = a.workers or default_workers(exam.PEAK_GB, 2 * CORES_PER_EPISODE)
+    order = sorted(((t, s) for t in tasks for s in seeds), key=lambda ts: (-ORDER.get(ts[0], 0), ts[1]))
+    run_dirs = [exam.prepare_exam_run(solution, t, s, root, a.allow_reserved, a.time_limit) for t, s in order]
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    out = root / "evals" / ("%s_exam_%s" % (stamp, a.seeds if a.seeds in SEED_SETS else "custom"))
+    out.mkdir(parents=True)
+    print("exam: %s, %d episodes, %d workers (one twin each) x %d threads -> %s"
+          % (solution.name, len(run_dirs), workers, a.threads, out), flush=True)
+    t0 = time.time()
+    exam.run_exam_batch(run_dirs, workers, a.threads, out, log=lambda m: print(m, flush=True))
+    infos = [read_run(d) or {} for d in run_dirs]
+    summary = summarize(infos, tasks, seeds)
+    solvers = exam.solution_solvers(solution)
+    meta = {"solver": "exam: %s (%s)" % (solution.name, ", ".join("%s: %s" % kv for kv in sorted(solvers.items()))),
+            "mode": "exam", "solution": str(solution), "solution_sha": exam.file_sha(solution),
+            "mlm3_root": str(exam.mlm3_root()), "params": solvers, "tasks": tasks,
+            "seeds": seeds, "seeds_name": a.seeds, "workers": workers, "threads": a.threads,
+            "n_episodes": len(run_dirs), "batch_wall_s": round(time.time() - t0, 1),
+            "git_commit": (infos[0] or {}).get("git_commit"), "created": now_iso(),
+            "run_ids": [i.get("run_id") for i in infos]}
+    return _finish(out, meta, summary, a.baseline)
 
 
 if __name__ == "__main__":
