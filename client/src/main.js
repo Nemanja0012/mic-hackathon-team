@@ -4,6 +4,7 @@ import "./style.css";
 import { health } from "./api.js";
 import { icons } from "./icons.js";
 import { showStart } from "./start.js";
+import { pending } from "./state.js";
 import { showResults } from "./results.js";
 import { showSettings } from "./settings.js";
 import { showBenchStart } from "./bench-start.js";
@@ -22,6 +23,8 @@ function route() {
   const stepNow = hash === "/settings" ? 2 : job ? 3 : 1;
   for (const n of [1, 2, 3]) document.getElementById("step-" + n).classList.toggle("active", !bench && n === stepNow);
   document.getElementById("nav-bench").classList.toggle("active", !!bench);
+  // Step 2 can be opened only once a zip is chosen (the file lives in memory, not in the URL).
+  document.getElementById("step-2").classList.toggle("disabled", !pending.file);
   if (bench) {
     document.title = "SEM 3D surfaces: bench";
     if (run) dispose = showBenchResults(app, run[1]);

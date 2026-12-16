@@ -62,6 +62,7 @@ export function showStart(app) {
     $("chip").classList.toggle("empty", !pending.file);
     $("remove-file").hidden = !pending.file;
     $("next").disabled = !pending.file;
+    document.getElementById("step-2").classList.toggle("disabled", !pending.file);
     renderPreview();
     renderExamples();
   }
