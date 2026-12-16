@@ -10,6 +10,7 @@ Updated about every 2 hours and before any merge request. One line per person. L
 | Petar | reconstruction | S2 tin balls: ball model + stigmator from images (reconstruction/s2_ball); S2-b held-out check pending | review | Merge PR; S2-b seeds 5-8 and a live twin run still to score | petar/s2-ball-model |
 | Boris | bench / evaluation | Evaluation procedure: seed split, `python -m bench.eval`, ADR 0005 | done | | PR #46 (merged) |
 | Boris | bench / evaluation | Exam mode: `solution.py` (hand-in) and `bench.eval --mode exam` on SEM twins through the organisers' `evaluate.py`, ADR 0006 | review | | boris/eval-exam |
+| Liza | S2 reconstruction | S2-c and S2-d multidetector solver | review | Reviewer and merge | liza/s2-cd-multidetector-optimization |
 
 State values: `todo`, `doing`, `review`, `blocked`, `done`.
 
