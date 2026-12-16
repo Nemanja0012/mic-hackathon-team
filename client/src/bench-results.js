@@ -7,7 +7,7 @@ import { labelOf } from "./units.js";
 import { when } from "./time.js";
 import { mapPanels, attachPixelReadout, errorLegend, loadJson, pixelSizeOf } from "./maps.js";
 import { stackFrames, showFrames } from "./frames.js";
-import { buildReportPdf, canPickFolder, pickFolder, exportRun, downloadBytes } from "./report.js";
+import { buildReportPdf, groupsTable, downloadBytes } from "./report.js";
 
 const POLL_MS = 1000;
 const SCORE_KEYS = ["score", "in_focus_fraction", "height_rms_nm", "f_score", "precision", "recall", "tau_nm",
@@ -37,15 +37,7 @@ function summaryGroups(run) {
     .filter((g) => g.rows.length || g.title === "Score");
 }
 
-function summaryTable(run) {
-  const group = (g) => g.rows.length
-    ? `<tr class="group"><th colspan="2">${g.title}</th></tr>${g.rows.map(([k, v]) => `<tr><td>${k}</td><td>${g.title === "Score" ? `<b>${v}</b>` : v}</td></tr>`).join("")}`
-    : '<tr class="group"><th colspan="2">Score</th></tr><tr><td colspan="2" class="hint">no score yet</td></tr>';
-  return `<table class="runs-table compact summary"><caption>Quality report</caption>
-    <tr><th>Parameter</th><th>Value</th></tr>
-    ${summaryGroups(run).map(group).join("")}
-  </table>`;
-}
+const summaryTable = (run) => groupsTable(summaryGroups(run));
 
 export function showBenchResults(app, runId) {
   app.innerHTML = `
@@ -53,8 +45,7 @@ export function showBenchResults(app, runId) {
       <div class="row">
         <span class="grow">Run <code>${runId}</code> <span class="status" id="status">checking...</span></span>
         <button id="cancel" class="btn" hidden>${icons.trash} Cancel</button>
-        <button id="report" class="btn" hidden title="A PDF with the quality report table and the four result maps">${icons.file} Report (PDF)</button>
-        <button id="export" class="btn" hidden title="Save the report and the result files (arrays, maps) into a folder you choose">${icons.upload} Export to folder…</button>
+        <button id="report" class="btn" hidden title="A PDF with the quality report table and the four result maps">${icons.file} Quality report (PDF)</button>
         <button id="new" class="btn">${icons.plus} New run</button>
       </div>
       <div id="export-state" class="hint" role="status" aria-live="polite"></div>
@@ -90,24 +81,9 @@ export function showBenchResults(app, runId) {
   }
   $("report").onclick = async () => {
     const btn = $("report"), note = $("export-state");
-    btn.disabled = true; note.textContent = "Making the report…";
-    try { downloadBytes(await reportPdf(), runId + "_quality_report.pdf"); note.textContent = "Report saved to your downloads folder."; }
+    btn.disabled = true; note.textContent = "Making the PDF…";
+    try { downloadBytes(await reportPdf(), runId + "_quality_report.pdf"); note.textContent = "Quality report saved to your downloads folder."; }
     catch (e) { note.textContent = "Could not make the report: " + e.message; }
-    btn.disabled = false;
-  };
-  $("export").onclick = async () => {
-    const btn = $("export"), note = $("export-state");
-    if (!canPickFolder()) { note.textContent = "This browser cannot save into a folder. Use Chrome or Edge, or use Report (PDF) for the download."; return; }
-    btn.disabled = true;
-    try {
-      const dir = await pickFolder();                      // first, so the click still counts as the user's choice
-      if (!dir) { note.textContent = ""; btn.disabled = false; return; }
-      note.textContent = "Making the report…";
-      const pdfBytes = await reportPdf();
-      const r = await exportRun(dir, { runId, files: finished.files, urlOf: (f) => runFileUrl(runId, f), pdfBytes,
-        onProgress: (i, n, name) => { note.textContent = `Saving ${i} of ${n}: ${name}`; } });
-      note.textContent = `Saved ${r.files} files to ${r.folder}.`;
-    } catch (e) { note.textContent = "Could not export: " + e.message; }
     btn.disabled = false;
   };
   $("cancel").onclick = async () => {
@@ -172,7 +148,7 @@ export function showBenchResults(app, runId) {
     $("info").innerHTML = summaryTable(run);                  // the score arrives with the finished run
     if (run.status !== "done") return null;
     finished = { run, files };
-    $("report").hidden = $("export").hidden = false;
+    $("report").hidden = false;
     if (run.task.startsWith("S2")) {
       const hasErr = files.includes("diagnostics/height_error.png");
       const lim = run.diagnostics && run.diagnostics.height_error_p99_um;

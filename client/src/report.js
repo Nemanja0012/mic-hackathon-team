@@ -1,6 +1,5 @@
-// The PDF report of a finished run and the export of its result files to a folder on this computer.
-// No dependency: a small PDF writer (standard Helvetica fonts, JPEG images) and the browser's own
-// folder picker (File System Access API, Chrome and Edge).
+// The PDF quality report of a finished run or job, and the quality report table for the result screens.
+// No dependency: a small PDF writer (standard Helvetica fonts, JPEG images).
 
 const PAGE_W = 595.28, PAGE_H = 841.89, MARGIN = 48;
 const enc = new TextEncoder();
@@ -99,12 +98,12 @@ const lengthLabel = (nm) => (nm >= 1000 ? nm / 1000 + " µm" : nm + " nm");
  * Builds the PDF. groups: [{title, rows: [[name, value]]}] (the quality report table).
  * images: [{title, url, scale?: {pixelNm, imageWidth}}] (empty for runs with no maps). Returns a Uint8Array.
  */
-export async function buildReportPdf({ title, runId, groups, images = [] }) {
+export async function buildReportPdf({ title, runId, label = "Run", groups, images = [] }) {
   const pdf = new Pdf();
   let p = pdf.newPage();
   let y = PAGE_H - MARGIN;
   text(p, MARGIN, y - 14, title, 20, true);
-  text(p, MARGIN, y - 30, "Run " + runId, 9, false, 0.4);
+  text(p, MARGIN, y - 30, label + " " + runId, 9, false, 0.4);
   text(p, MARGIN, y - 42, "Created " + new Date().toLocaleString("en-GB"), 9, false, 0.4);
   y -= 66;
 
@@ -160,47 +159,17 @@ export async function buildReportPdf({ title, runId, groups, images = [] }) {
   return pdf.finish();
 }
 
-// ---- Export to a folder on this computer -------------------------------------------------------------------
-
-export const canPickFolder = () => typeof window.showDirectoryPicker === "function";
-
-/** Folder picker (needs a click). Returns the chosen directory handle, or null if the user cancels. */
-export async function pickFolder() {
-  try { return await window.showDirectoryPicker({ mode: "readwrite", id: "sem-results" }); }
-  catch (e) { if (e && e.name === "AbortError") return null; throw e; }
+// The quality report table as HTML, for the result screens. groups: [{title, rows: [[name, value]]}].
+export function groupsTable(groups, caption = "Quality report") {
+  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const group = (g) => g.rows.length
+    ? `<tr class="group"><th colspan="2">${esc(g.title)}</th></tr>${g.rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${g.title === "Score" ? `<b>${esc(v)}</b>` : esc(v)}</td></tr>`).join("")}`
+    : `<tr class="group"><th colspan="2">${esc(g.title)}</th></tr><tr><td colspan="2" class="hint">${g.title === "Score" ? "no score yet" : "none"}</td></tr>`;
+  return `<table class="runs-table compact summary"><caption>${esc(caption)}</caption>
+    <tr><th>Parameter</th><th>Value</th></tr>
+    ${groups.map(group).join("")}
+  </table>`;
 }
-
-/**
- * Writes the run into <chosen folder>/<runId>/: the PDF report, the result and diagnostics files, meta.json and
- * run.json. The recorded frames are inputs and are not copied. files: the run's file list (forward slashes).
- */
-export async function exportRun(dir, { runId, files, urlOf, pdfBytes, onProgress = () => {} }) {
-  const root = await dir.getDirectoryHandle(runId, { create: true });
-  const wanted = files.filter((f) => f.startsWith("result/") || f.startsWith("diagnostics/") || f === "meta.json" || f === "run.json");
-  const total = wanted.length + (pdfBytes ? 1 : 0);
-  let done = 0, bytes = 0;
-  const handleFor = async (path) => {
-    const parts = path.split("/");
-    let d = root;
-    for (const part of parts.slice(0, -1)) d = await d.getDirectoryHandle(part, { create: true });
-    return d.getFileHandle(parts.at(-1), { create: true });
-  };
-  if (pdfBytes) {
-    const w = await (await handleFor("quality_report.pdf")).createWritable();
-    await w.write(pdfBytes); await w.close();
-    bytes += pdfBytes.length; onProgress(++done, total, "quality_report.pdf");
-  }
-  for (const path of wanted) {
-    const res = await fetch(urlOf(path));
-    if (!res.ok) throw new Error("Could not read " + path + " from the server (" + res.status + ").");
-    const w = await (await handleFor(path)).createWritable();
-    try { await res.body.pipeTo(w); } catch (e) { try { await w.abort(); } catch { /* already closed */ } throw e; }
-    bytes += Number(res.headers.get("content-length")) || 0;
-    onProgress(++done, total, path);
-  }
-  return { folder: dir.name + "/" + runId, files: done, bytes };
-}
-
 export function downloadBytes(bytes, name, type = "application/pdf") {
   const url = URL.createObjectURL(new Blob([bytes], { type }));
   const a = Object.assign(document.createElement("a"), { href: url, download: name });
