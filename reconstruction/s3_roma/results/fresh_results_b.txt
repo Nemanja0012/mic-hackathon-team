@@ -1,0 +1,6 @@
+S3-b_seed3_f14   tilt<=60  F 0.749 P 0.872 R 0.657 | capture clock 146s (14 views)
+S3-b_seed3_f14   tilt<=40  F 0.702 P 0.886 R 0.581 | capture clock 146s (14 views)
+S3-b_seed1_f14   tilt<=60  F 0.736 P 0.789 R 0.689 | capture clock 146s (14 views)
+S3-b_seed1_f14   tilt<=40  F 0.708 P 0.811 R 0.628 | capture clock 146s (14 views)
+S3-b_seed2_f14   tilt<=60  F 0.732 P 0.788 R 0.683 | capture clock 146s (14 views)
+S3-b_seed2_f14   tilt<=40  F 0.700 P 0.806 R 0.618 | capture clock 146s (14 views)

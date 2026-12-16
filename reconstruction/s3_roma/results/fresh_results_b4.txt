@@ -1,0 +1,9 @@
+S3-b_seed3_f28   rotations ''     F 0.808 P 0.829 R 0.789 | 28-view capture clock 268s
+S3-b_seed3_f28   rotations 0,90   F 0.740 P 0.863 R 0.647 | 28-view capture clock 268s
+S3-b_seed3_f28   rotations 0,180  F 0.750 P 0.869 R 0.659 | 28-view capture clock 268s
+S3-b_seed1_f28   rotations ''     F 0.769 P 0.756 R 0.782 | 28-view capture clock 268s
+S3-b_seed1_f28   rotations 0,90   F 0.744 P 0.812 R 0.687 | 28-view capture clock 268s
+S3-b_seed1_f28   rotations 0,180  F 0.738 P 0.791 R 0.693 | 28-view capture clock 268s
+S3-b_seed2_f28   rotations ''     F 0.767 P 0.759 R 0.775 | 28-view capture clock 268s
+S3-b_seed2_f28   rotations 0,90   F 0.721 P 0.788 R 0.664 | 28-view capture clock 268s
+S3-b_seed2_f28   rotations 0,180  F 0.730 P 0.788 R 0.680 | 28-view capture clock 268s

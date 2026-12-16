@@ -1,0 +1,8 @@
+S3-d_seed1_f14   tilt<=60  F 0.823 P 0.905 R 0.755 | capture clock 146s (14 views)
+S3-d_seed1_f14   tilt<=40  F 0.769 P 0.890 R 0.677 | capture clock 146s (14 views)
+S3-c_seed1_f14   tilt<=60  F 0.808 P 0.944 R 0.706 | capture clock 146s (14 views)
+S3-c_seed1_f14   tilt<=40  F 0.791 P 0.954 R 0.677 | capture clock 146s (14 views)
+S3-d_seed2_f14   tilt<=60  F 0.847 P 0.940 R 0.771 | capture clock 146s (14 views)
+S3-d_seed2_f14   tilt<=40  F 0.806 P 0.935 R 0.708 | capture clock 146s (14 views)
+S3-c_seed2_f14   tilt<=60  F 0.851 P 0.968 R 0.759 | capture clock 146s (14 views)
+S3-c_seed2_f14   tilt<=40  F 0.839 P 0.974 R 0.737 | capture clock 146s (14 views)

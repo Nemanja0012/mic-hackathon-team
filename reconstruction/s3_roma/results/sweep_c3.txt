@@ -1,0 +1,15 @@
+== S3-c seed 3
+all 28 views (reference)           views 28  time  588s  F 0.849  P 0.927  R 0.783  final 0.640
+all views, min votes 3             views 28  time  588s  F 0.851  P 0.947  R 0.773  final 0.641
+all views, min votes 4             views 28  time  588s  F 0.850  P 0.961  R 0.763  final 0.641
+all views, reproj 0.7              views 28  time  588s  F 0.849  P 0.926  R 0.784  final 0.640
+all views, cell tau/2              views 28  time  588s  F 0.841  P 0.901  R 0.788  final 0.634
+tilt<=40, 4 rot (20 v)             views 20  time  420s  F 0.847  P 0.939  R 0.771  final 0.687
+tilt<=30, 4 rot (16 v)             views 16  time  336s  F 0.840  P 0.942  R 0.757  final 0.708
+tilt<=20, 4 rot (12 v)             views 12  time  252s  F 0.825  P 0.948  R 0.731  final 0.724
+tilt<=60, rot 0,180 (14)           views 14  time  294s  F 0.837  P 0.942  R 0.753  final 0.719
+tilt<=60, rot 0,90 (14)            views 14  time  294s  F 0.825  P 0.941  R 0.734  final 0.709
+tilt<=40, rot 0,180 (10)           views 10  time  210s  F 0.829  P 0.953  R 0.734  final 0.742
+tilt<=30, rot 0,180 (8)            views  8  time  168s  F 0.807  P 0.955  R 0.698  final 0.738
+tilt<=60, rot 0 only (7)           views  7  time  147s  F 0.780  P 0.953  R 0.660  final 0.721
+tilt<=30, rot 0 only (4)           views  4  time   84s  F 0.726  P 0.963  R 0.583  final 0.694

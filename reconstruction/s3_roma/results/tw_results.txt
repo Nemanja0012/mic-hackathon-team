@@ -1,0 +1,8 @@
+S3-d_seed3_tw    plain      F 0.790 P 0.846 R 0.740 | twin clock 84s | final 0.755
+S3-d_seed3_tw fill: plane q0 z0=0.000 up 1tau gap 0.15tau          n 223115 P 0.824 R 0.848 F 0.836 | clock 84.05585092986028s
+S3-c_seed3_tw    plain      F 0.821 P 0.901 R 0.754 | twin clock 84s | final 0.784
+S3-a_seed3_tw    plain      F 0.538 P 0.471 R 0.629 | twin clock 84s | final 0.514
+S3-b_seed1_tw    plain      F 0.709 P 0.755 R 0.668 | twin clock 84s | final 0.677
+S3-b_seed1_tw fill: plane q0 z0=0.000 up 1tau gap 0.15tau          n 235836 P 0.752 R 0.803 F 0.777 | clock 84.11694783652229s
+S3-b_seed2_tw    plain      F 0.687 P 0.736 R 0.645 | twin clock 84s | final 0.656
+S3-b_seed2_tw fill: plane q0 z0=0.000 up 1tau gap 0.15tau          n 235715 P 0.732 R 0.784 F 0.757 | clock 84.08588046515388s
