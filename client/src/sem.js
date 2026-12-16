@@ -147,7 +147,7 @@ export function showSem(app, stage) {
     // The algorithm list: the preset's own first. Picking another keeps the preset's task and sample.
     const usable = algorithms.filter((a) => !a.error);
     const keep = algo && usable.some((a) => a.name === algo.name) ? algo.name : preset.default_solver;
-    $("sem-algo").innerHTML = usable.map((a) => `<option value="${esc(a.name)}" ${a.name === keep ? "selected" : ""}>${esc(a.name)}${a.name === preset.default_solver ? " (preset default)" : ""}</option>`).join("");
+    $("sem-algo").innerHTML = usable.map((a) => `<option value="${esc(a.name)}" ${a.name === keep ? "selected" : ""}>${esc(a.label || a.name)}${a.name === preset.default_solver ? " (preset default)" : ""}</option>`).join("");
     $("sem-algo").onchange = () => showParams();
     const broken = algorithms.filter((a) => a.error);
     if (broken.length) $("sem-run-error").textContent = "Not loadable: " + broken.map((a) => a.name + " (" + a.error + ")").join("; ");
@@ -172,7 +172,7 @@ export function showSem(app, stage) {
       ${fixed.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>`;
     const note = preset.proposed && algo.name === preset.default_solver ? `<p class="hint">The brief gives no kV, magnification or tilt angles for S3. These are our defaults: change them as needed. Views are tilt:rotation in degrees (tilt −4 to 70).</p>` : "";
     $("sem-params").className = "";
-    $("sem-params").innerHTML = `${note}<table class="runs-table compact"><caption>Editable (${esc(algo.name)})</caption>
+    $("sem-params").innerHTML = `${note}<table class="runs-table compact"><caption>Editable (${esc(algo.label || algo.name)})</caption>
       ${Object.entries(params).map(([k, v]) => paramRow(k, v)).join("") || '<tr><td colspan="2" class="hint">This algorithm has no parameters.</td></tr>'}</table>`;
     refreshRun();
   }
