@@ -144,10 +144,9 @@ def test_params_schema(client):
     assert client.get("/api/params/zz").status_code == 404
 
 
-def test_ply_roundtrip_and_decimation():
+def test_ply_roundtrip_and_decimation(tmp_path):
     V, F = mock.sphere_pile(count=6, n=48)
-    import tempfile, os
-    p = os.path.join(tempfile.mkdtemp(), "m.ply")
+    p = str(tmp_path / "m.ply")
     write_ply(p, V, F)
     V2, F2 = read_ply(p)
     assert V2.shape == V.shape and np.array_equal(F2, F)
