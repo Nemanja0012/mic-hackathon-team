@@ -1,6 +1,6 @@
 """S2 silk paper: heights from sharp edges in a large-aperture stack (reconstruction/silk_edges.py).
 
-  1. 120 um aperture (allowed: "20 um or larger"): 22 planes, 4 um apart, over the paper's relief;
+  1. 120 um aperture (allowed: "20 um or larger"): 8 planes (S2-c) or 22 (S2-d) over the paper's relief;
   2. 20 um aperture: three frames, 23 um apart, which between them hold every height in focus; the delivered image
      and the reported working distance of each pixel come from these;
   3. the height map from the large-aperture stack. The last frame grabbed is a full task frame at 20 um.
@@ -9,7 +9,9 @@ import numpy as np
 
 from reconstruction import silk_edges
 
-PLANES_UM = np.arange(72.0, -12.01, -4.0)     # large-aperture stack, heights above the starting working distance
+# large-aperture stack, heights above the starting working distance. S2-c has the larger field depth: 12 um steps are
+# enough (8 planes). S2-d needs 4 um (22 planes): coarser steps made its error depend on where the planes fell.
+PLANES_UM = {"S2-c": np.arange(72.0, -12.01, -12.0), "S2-d": np.arange(72.0, -12.01, -4.0)}
 IMAGE_UM = (58.0, 35.0, 12.0)                 # 20 um aperture: each covers +-20 um at the S2-c and S2-d targets
 
 
@@ -32,13 +34,14 @@ class SilkEdges:
         apertures = [float(a) for a in sem.CAL["apertures_um"]]
         if float(params["aperture_um"]) < 20:
             raise ValueError("aperture_um must be 20 or larger")
-        total = len(PLANES_UM) + len(IMAGE_UM)
+        planes = PLANES_UM[ep.task]
+        total = len(planes) + len(IMAGE_UM)
 
         t.Set("DP_APERTURE", apertures.index(float(params["aperture_um"])))
         t.Execute("CMD_SCANRATE3")
         stack = []
-        for i, h in enumerate(PLANES_UM):
-            ep.progress("large-aperture stack, frame %d of %d" % (i + 1, len(PLANES_UM)), total)
+        for i, h in enumerate(planes):
+            ep.progress("large-aperture stack, frame %d of %d" % (i + 1, len(planes)), total)
             silk.write(t, "AP_WD", (w0 - h * 1e-3) * 1e-3)
             silk.write(t, "AP_MAG", mag)
             stack.append(np.asarray(sem.grab(t), np.uint8))
@@ -56,10 +59,10 @@ class SilkEdges:
         t.Execute("CMD_SCANRATE5")
 
         ep.progress("heights from the sharp edges", total)
-        height = silk_edges.reconstruct(stack, PLANES_UM, pixel_um, hole_pct=float(params["hole_pct"]))
+        height = silk_edges.reconstruct(stack, planes, pixel_um, hole_pct=float(params["hole_pct"]))
         nearest = np.abs(np.array(IMAGE_UM, np.float32)[:, None, None] - height[None]).argmin(0)
         image = np.take_along_axis(np.array(frames), nearest[None], 0)[0]
-        ep.log("silk_edges", planes_um=[float(v) for v in PLANES_UM], image_um=list(IMAGE_UM), pixel_um=pixel_um)
+        ep.log("silk_edges", planes_um=[float(v) for v in planes], image_um=list(IMAGE_UM), pixel_um=pixel_um)
         return {"image": image, "focus_wd_mm": np.array(wds, np.float32)[nearest], "height_um": height}
 
 
