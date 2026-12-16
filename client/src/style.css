@@ -147,7 +147,8 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 .swatches small { color: var(--muted); }
 .swatches .sw-text { line-height: 1.15; }
 
-.map-zoom { overflow: hidden; border-radius: 8px; cursor: crosshair; }
+.map-zoom { overflow: hidden; border-radius: 8px; cursor: zoom-in; }
+.map-zoom.zoomed { cursor: zoom-out; }
 .map-zoom img.pixmap { pointer-events: none; }
 
 .recent-results h2 a { margin-left: auto; font-size: .87rem; }
