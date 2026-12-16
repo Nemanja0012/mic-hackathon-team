@@ -132,13 +132,11 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 .run-summary .runs-table.compact :is(td, th) { overflow-wrap: anywhere; line-height: 1.3; padding-block: .07rem; }
 .box:has(.run-summary) + #result .panels .box h2 { margin-bottom: .35rem; }
 @media (min-width: 620px) {
-  .box:has(.run-summary) + #result:has(.panels) { flex: 1; min-height: 14rem; container-type: size; }
-  .box:has(.run-summary) + #result .panels { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
-  .box:has(.run-summary) + #result .panels > .box h2 { font-size: clamp(.8rem, 1.7vw, 1rem); min-height: 1.5rem; }
-  .box:has(.run-summary) + #result .panels > .box img {
-    max-height: max(7rem, calc(100cqh - 6.5rem));
-    background: transparent;
-  }
+  /* two columns of two: merged image over height map, working distance map over height error. The page scrolls. */
+  .box:has(.run-summary) + #result:has(.panels) { flex: none; }
+  .box:has(.run-summary) + #result .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; align-items: start; }
+  .box:has(.run-summary) + #result .panels .box h2 { font-size: 1rem; min-height: 1.5rem; }
+  .box:has(.run-summary) + #result .panels .box img { max-height: none; background: transparent; }
 }
 @media (max-width: 619px) {
   .run-summary { grid-template-columns: 1fr; }
@@ -171,3 +169,5 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 /* Scale bar on the merged image: a white bar with a dark edge and a label, bottom left */
 .scalebar { position: absolute; left: 0.6rem; bottom: 0.6rem; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; pointer-events: none; color: #fff; font: 600 0.78rem system-ui, sans-serif; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 0 5px #000; }
 .scalebar .sb-line { display: block; height: 4px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.75); }
+
+.panels .col { display: flex; flex-direction: column; gap: 0.8rem; min-width: 0; }
