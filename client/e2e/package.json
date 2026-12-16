@@ -1,0 +1,12 @@
+{
+  "name": "hackathon-client-e2e",
+  "private": true,
+  "description": "Browser tests for workspaces and the 3D viewer (decision 0005). Kept apart from client/package.json so the deploy build does not change.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
+}
