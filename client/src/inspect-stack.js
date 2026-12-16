@@ -1,0 +1,51 @@
+import { unzipSync } from "three/examples/jsm/libs/fflate.module.js";
+
+export async function inspectStack(file, kind, signal, progress) {
+  if (file.size > 500 * 1024 ** 2) throw Error("Choose a ZIP up to 500 MB.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  signal.throwIfAborted();
+  let files;
+  try {
+    let size = 0;
+    files = unzipSync(bytes, { filter(entry) {
+      if (!/\.(png|jpe?g|json)$/i.test(entry.name)) return false;
+      size += entry.originalSize;
+      if (size > 1024 ** 3) throw Error();
+      return true;
+    } });
+  } catch { throw Error("Cannot read this ZIP. Check the archive and its size."); }
+  const names = Object.keys(files).filter(n => /^(?:[^/]+\/)?meta\.json$/.test(n));
+  if (names.length !== 1) throw Error("Choose one frame set with a single meta.json at the root or one folder down.");
+  const prefix = names[0].slice(0, -9);
+  const m = JSON.parse(new TextDecoder().decode(files[names[0]]));
+  const s2 = kind === "s2";
+  const expected = s2 ? "focus_stack" : "tilt_series";
+  if (m?.kind !== expected || (m.task && !String(m.task).toLowerCase().startsWith(kind)))
+    throw Error("This task requires a " + expected.replace("_", " ") + ". Check the S2 / S3 tab.");
+  if (!Array.isArray(m.frames) || m.frames.length < 2) throw Error("At least two frames are required.");
+  const wds = m.frames.map(f => f?.wd_mm);
+  if (s2 && (wds.some(v => !Number.isFinite(v) || v <= 0) || new Set(wds).size < 2))
+    throw Error("Each frame needs a positive WD in mm. Use at least two different distances.");
+  const urls = [];
+  const cleanup = () => urls.forEach(url => URL.revokeObjectURL(url));
+  signal.addEventListener("abort", cleanup, { once: true });
+  try {
+    let size = m.image_size;
+    for (const [i, f] of m.frames.entries()) {
+      signal.throwIfAborted();
+      const data = files[prefix + f?.file];
+      if (!data || typeof f.file !== "string" || /(^\/|\\|:|(^|\/)\.\.(\/|$))/.test(f.file))
+        throw Error("Missing or invalid frame " + (i + 1) + ". Check meta.json.");
+      const url = URL.createObjectURL(new Blob([data], { type: /\.png$/i.test(f.file) ? "image/png" : "image/jpeg" }));
+      urls.push(url);
+      const img = new Image();
+      img.src = url;
+      try { await img.decode(); } catch { throw Error("Cannot decode frame " + (i + 1)); }
+      size ??= [img.naturalWidth, img.naturalHeight];
+      if (size[0] !== img.naturalWidth || size[1] !== img.naturalHeight)
+        throw Error("Frame " + (i + 1) + " has dimensions inconsistent with the stack.");
+      progress(i + 1, m.frames.length);
+    }
+    return { meta: m, size, wds, urls };
+  } catch (e) { cleanup(); throw e; }
+}

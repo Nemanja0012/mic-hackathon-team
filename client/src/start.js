@@ -19,7 +19,10 @@ export function showStart(app) {
         <h2>${icons.upload} Upload a frame set</h2>
         <div class="dropzone" id="drop">${icons.upload}Drop a .zip here or click to choose one</div>
         <input type="file" id="file" accept=".zip" hidden />
-        <div class="file-chip empty" id="chip">${icons.file}<span id="file-info">No file chosen.</span></div>
+        <div class="file-chip empty" id="chip">
+          ${icons.file}<span id="file-info" aria-live="polite">No file chosen.</span>
+          <button type="button" id="remove-file" aria-label="Remove selected file" title="Remove selected file" hidden>${icons.trash}</button>
+        </div>
         <button id="next" class="btn primary" disabled>Next: settings ${icons.next}</button>
       </div>
       <div class="box">
@@ -45,12 +48,17 @@ export function showStart(app) {
       ? `${pending.file.name} (${(pending.file.size / 1048576).toFixed(1)} MB)`
       : "No file chosen.";
     $("chip").classList.toggle("empty", !pending.file);
+    $("remove-file").hidden = !pending.file;
     $("next").disabled = !pending.file;
     renderExamples();
   }
 
+  $("remove-file").onclick = () => choose(null);
   function choose(file) {
+    input.value = ""; // Keep the File in pending and allow choosing the same ZIP again.
     if (file && !file.name.toLowerCase().endsWith(".zip")) {
+      pending.file = null;
+      refresh();
       $("file-info").textContent = "That is not a .zip file.";
       return;
     }

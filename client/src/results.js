@@ -73,6 +73,18 @@ export function showResults(app, jobId) {
         wdUrl: `/api/jobs/${jobId}/wd_preview.png?colours=2`,
         ranges: job.color_ranges,
       });
+      const downloads = document.createElement("div");
+      downloads.className = "row map-downloads";
+      for (const [file, title] of [["all_in_focus.png", "Merged PNG"], ["height_um.npy", "Height (µm)"], ["focus_wd_mm.npy", "WD (mm)"]]) {
+        if (!job.files.includes(file)) continue;
+        const a = document.createElement("a");
+        a.href = fileUrl(jobId, file);
+        a.download = file;
+        a.className = "btn";
+        a.textContent = "↓ " + title;
+        downloads.append(a);
+      }
+      box.append(downloads);
       attachPixelReadout(box, (x, y) => `/api/jobs/${jobId}/pixel?x=${x}&y=${y}`);
       return null;
     }
