@@ -44,8 +44,11 @@ with the truth guard on. It finished with score 0.607 (F 0.809) in 46 min on CPU
 - Helper modules: `fuse.py`, `image_spheres.py`, `cloud_spheres.py`, `surface.py`, `cams.py`.
 - `results/<task>_seed<n>/`: `model.ply`, `mesh.ply`, `scores.json`, `model_and_coverage.png`, `mesh.png`.
 - `results/comparison.png`: the four samples against the separate best methods.
+- `data/<task>_seed<n>_fine/`: the 28 tilt images (PNG, 512 x 384, InLens, 5 kV) of each run and `meta.json` with tilt,
+  rotation, stage position, WD, pixel size and image angle per frame. The images come from the challenge's simulated
+  GeminiSEM (harness / SEM twin), not from a physical instrument.
 
-Not in git: images, matches, point clouds and meshes (size rules) and the `mlm3` library. To run: copy `mlm3/` and
+Not in git: the `.npy` copies of the images, matches, point clouds and meshes (size rules) and the `mlm3` library. To run: copy `mlm3/` and
 `sem_3d_surface/evaluate.py` from the MLM3_Challenges repository into this folder, with the venv and `EDMORE` next to it:
 
 ```
