@@ -5,10 +5,12 @@ async function request(path, options) {
   try {
     res = await fetch(path, options);
   } catch {
-    throw new Error("Cannot reach the server. Is it running on port 8000?");
+    throw new Error("Cannot reach the server. Check your connection and that the server is running, then try again.");
   }
   if (!res.ok) {
-    let message = `server answered ${res.status}`;
+    let message = res.status === 413 ? "The file is too large for the server to accept."
+      : res.status >= 502 && res.status <= 504 ? "The server is not answering (it may be restarting). Try again in a moment."
+      : `The server answered with an error (${res.status}).`;
     try {
       message = (await res.json()).error || message;
     } catch {}
@@ -32,3 +34,7 @@ export function createJob(kind, file, params, detector) {
   form.append("detector", detector);
   return request("/api/jobs", { method: "POST", body: form });
 }
+
+export const inspectFrameSet = (kind, names, json) => request("/api/inspect", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, names, json }),
+});

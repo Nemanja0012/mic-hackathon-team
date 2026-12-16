@@ -93,10 +93,9 @@ def summary(state: dict) -> dict:
     if src.get("type") == "upload" and info["task"] is None:
         try:
             import zipfile
-            zp = job_dir(state["job_id"]) / "input.zip"
-            with zipfile.ZipFile(zp) as zf:
-                name = next(n for n in zf.namelist() if n.endswith("meta.json") and n.count("/") <= 1)
-                meta = json.loads(zf.read(name))
+            from . import frameset
+            with zipfile.ZipFile(job_dir(state["job_id"]) / "input.zip") as zf:
+                meta = frameset.from_zip(zf, state.get("kind"))
             info = {"task": meta.get("task"), "label": meta.get("label"), "n_frames": len(meta.get("frames", []))}
         except (OSError, StopIteration, ValueError, KeyError):
             pass

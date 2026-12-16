@@ -132,15 +132,144 @@ def test_upload_challenge_export(client):
         s = wait_done(client, r.json()["job_id"])
         assert s["status"] == "done" and s["mock"] is False, s
     r = client.post("/api/jobs", data={"kind": "s3"}, files={"file": ("test.zip", challenge_export_zip())})
-    assert r.status_code == 400 and "focus_stack" in r.text   # an S2 export is still refused on the S3 tab
+    assert r.status_code == 400 and "Choose the S2 tab" in r.text   # an S2 export is still refused on the S3 tab
 
 
-def test_normalize_meta_keeps_interface_format():
-    from app.pipeline import normalize_meta
+def _png(value=100, size=(64, 48)):
+    b = io.BytesIO()
+    Image.fromarray(np.full((size[1], size[0]), value, np.uint8)).save(b, "PNG")
+    return b.getvalue()
+
+
+def make_zip(entries: dict) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in entries.items():
+            zf.writestr(name, json.dumps(data) if isinstance(data, (dict, list)) else data)
+    return buf.getvalue()
+
+
+def test_resolve_keeps_interface_format():
+    from app import frameset
     meta = {"kind": "focus_stack", "task": "S2-a", "image_size": [4, 4], "frames": [{"file": "frames/000.png", "wd_mm": 5.0}]}
-    assert normalize_meta(meta, ["frames/000.png", "meta.json"]) == meta
-    amb = {"task": "S2-a", "frames": [{"frame": 0, "wd_mm": 5.0}]}
-    assert "file" not in normalize_meta(amb, ["00_a.png", "frames/00_b.png"])["frames"][0]   # ambiguous: no guess
+    got = frameset.resolve(["frames/000.png", "meta.json"], lambda n: json.dumps(meta), "s2")
+    assert got.pop("meta_file") == "meta.json" and got == meta
+
+
+def test_metadata_file_is_found_by_content_not_name(client):
+    """info.json of the challenge export, deep in the zip, next to JSON files that are not metadata."""
+    frames = [{"frame": i, "wd_mm": 5.0 + i * 0.002} for i in range(3)]
+    z = make_zip({
+        "package.json": {"name": "not-a-frame-set"},
+        "a/b/S2-a_seed1/info.json": {"label": "S2-a_seed1", "task": "S2-a", "image_px": [64, 48], "frames": frames},
+        "a/b/S2-a_seed1/contact_sheet.png": _png(),
+        **{f"a/b/S2-a_seed1/frames/{i:02d}_wd{5.0 + i * 0.002:.4f}mm.png": _png(100 + 30 * i) for i in range(3)},
+        "__MACOSX/a/b/S2-a_seed1/._info.json": b"\x00\x05junk",
+    })
+    r = client.post("/api/jobs", data={"kind": "s2"}, files={"file": ("x.zip", z)})
+    assert r.status_code == 200, r.text
+    s = wait_done(client, r.json()["job_id"])
+    assert s["status"] == "done" and s["mock"] is False, s
+    job = next(j for j in client.get("/api/jobs").json()["jobs"] if j["job_id"] == s["job_id"])
+    assert job["label"] == "S2-a_seed1" and job["n_frames"] == 3
+
+
+def test_metadata_variants():
+    from app import frameset
+    names = ["set/whatever.json", "set/frames/000.png", "set/frames/001.png"]
+    # no file names, no kind, no task: images in order, the kind is what the user chose
+    doc = {"frames": [{"wd_um": 5000.0}, {"wd_um": 5002.0}]}
+    m = frameset.resolve(names, lambda n: json.dumps(doc), "s2")
+    assert m["kind"] == "focus_stack" and [f["file"] for f in m["frames"]] == names[1:]
+    assert [f["wd_mm"] for f in m["frames"]] == [5.0, 5.002]
+    frameset.check(m, "s2", names)
+    # Windows paths, another key, and a different case
+    doc = {"kind": "focus_stack", "frames": [{"filename": "Frames\\000.PNG", "wd_mm": "5.0"}, {"path": "./frames/001.png", "wd_mm": 5.1}]}
+    m = frameset.resolve(names, lambda n: json.dumps(doc), "s2")
+    assert [f["file"] for f in m["frames"]] == names[1:] and m["frames"][0]["wd_mm"] == 5.0
+    # working distance only in the file name; a bare list of frames
+    names2 = ["m.json", "00_wd5.8199mm_h+12.00um.png", "01_wd5.8209mm_h+11.00um.png"]
+    m = frameset.resolve(names2, lambda n: json.dumps([{"frame": 0}, {"frame": 1}]), "s2")
+    assert [f["wd_mm"] for f in m["frames"]] == [5.8199, 5.8209]
+    # two metadata files: the one of the chosen task wins
+    both = {"s2.json": {"task": "S2-a", "frames": [{"file": "a.png", "wd_mm": 5.0}]},
+            "s3.json": {"task": "S3-a", "frames": [{"file": "a.png", "wd_mm": 5.0}]}}
+    for want, src in (("s2", "s2.json"), ("s3", "s3.json")):
+        assert frameset.resolve([*both, "a.png"], lambda n: json.dumps(both[n]), want)["meta_file"] == src
+
+
+def capture_zip(n_focus=5, segments=None, with_capture=True, tilts=(0.0, 30.0)):
+    """Petar's S3 package: capture.json with views, images in views/<dir>/frames/ (or frames_A/... for aBSD)."""
+    rng = np.random.default_rng(0)
+    entries, views = {}, []
+    for vi, tilt in enumerate(tilts):
+        d = f"{vi:02d}_t{int(tilt)}_r0"
+        view = {"tilt_deg": tilt, "rot_deg": 0.0, "wd_mm": [5.8 + 0.0005 * j for j in range(n_focus)]}
+        views.append({"dir": d, **view})
+        entries[f"S3/views/{d}/meta.json"] = view
+        entries[f"S3/views/{d}/truth_height_um.npz"] = b"not needed"
+        for seg in (segments or [""]):
+            for j in range(n_focus):
+                b = io.BytesIO()
+                Image.fromarray(rng.integers(0, 255, (96, 128), dtype=np.uint8)).save(b, "PNG")
+                entries[f"S3/views/{d}/frames{'_' + seg if seg else ''}/{j:03d}.png"] = b.getvalue()
+    if with_capture:
+        entries["S3/capture.json"] = {"task": "S3-d", "seed": 3, "detector": "aBSD" if segments else "InLens",
+                                      "store": "128 * 96", "pixel_um": 0.0038, "angle_deg": -170.7, "views": views}
+    return make_zip(entries)
+
+
+def test_upload_s3_capture_package(client):
+    for kw in ({}, {"segments": ["A", "B", "C", "D"], "n_focus": 3}):
+        r = client.post("/api/jobs", data={"kind": "s3"}, files={"file": ("S3-d_seed3.zip", capture_zip(**kw))})
+        assert r.status_code == 200, r.text
+        s = wait_done(client, r.json()["job_id"])
+        assert s["status"] == "done" and s["mock"] is False and "model.ply" in s["files"], s
+    job = next(j for j in client.get("/api/jobs").json()["jobs"] if j["job_id"] == s["job_id"])
+    assert job["task"] == "S3-d" and job["label"] == "S3-d_seed3" and job["n_frames"] == 6
+    # one focus position in the top view: refused at upload with the reason, not a failed job later
+    r = client.post("/api/jobs", data={"kind": "s3"}, files={"file": ("a.zip", capture_zip(n_focus=1))})
+    assert r.status_code == 400 and "at least 3 frames" in r.json()["error"]
+    # without capture.json the per-view files are used, and the missing pixel size is named
+    r = client.post("/api/jobs", data={"kind": "s3"}, files={"file": ("a.zip", capture_zip(with_capture=False))})
+    assert r.status_code == 400 and "pixel size" in r.json()["error"], r.text
+
+
+def test_frame_set_error_messages(client):
+    ok = {"kind": "focus_stack", "frames": [{"file": "frames/0.png", "wd_mm": 5.0}, {"file": "frames/1.png", "wd_mm": 5.1}]}
+    imgs = {"frames/0.png": _png(), "frames/1.png": _png(120)}
+    cases = [
+        ({"frames/0.png": _png()}, "no metadata file"),
+        ({"readme.txt": b"hi"}, "not a frame set"),
+        ({"meta.json": b"{ nope", **imgs}, "not valid JSON (line 1"),
+        ({"notes.json": {"a": 1}, **imgs}, "none of them lists the frames"),
+        ({"meta.json": {**ok, "frames": []}, **imgs}, "empty \"frames\" list"),
+        ({"meta.json": ok, "frames/0.png": _png()}, "points to 'frames/1.png', which is not in the zip"),
+        ({"meta.json": {"frames": [{"wd_mm": 5.0}, {"wd_mm": 5.1}, {"wd_mm": 5.2}]}, **imgs}, "cannot be matched"),
+        ({"meta.json": {"kind": "focus_stack", "frames": [{"file": "frames/0.png"}, ok["frames"][1]]}, **imgs}, "has no working distance"),
+        ({"meta.json": {"kind": "focus_stack", "frames": [{"file": "frames/0.png", "wd_mm": -1}]}, **imgs}, "positive \"wd_mm\""),
+        ({"meta.json": {"kind": "focus_stack", "frames": [{"file": "../x.png", "wd_mm": 5}]}, **imgs}, "outside the zip"),
+        ({"meta.json": {"kind": "focus_stack", "frames": [{**f, "wd_mm": 5.0} for f in ok["frames"]]}, **imgs}, "same working distance"),
+    ]
+    for entries, msg in cases:
+        r = client.post("/api/jobs", data={"kind": "s2"}, files={"file": ("a.zip", make_zip(entries))})
+        assert r.status_code == 400 and msg in r.json()["error"], (msg, r.text)
+        names = list(entries)
+        texts = {n: (json.dumps(d) if isinstance(d, dict) else d.decode()) for n, d in entries.items() if n.endswith(".json")}
+        r = client.post("/api/inspect", json={"kind": "s2", "names": names, "json": texts})   # the same answer before the upload
+        assert r.status_code == 400 and msg in r.json()["error"], (msg, r.text)
+    r = client.post("/api/inspect", json={"kind": "s2", "names": ["m.json", *imgs], "json": {"m.json": json.dumps(ok)}})
+    assert r.status_code == 200 and r.json()["meta"]["meta_file"] == "m.json"
+    r = client.post("/api/jobs", data={"kind": "s2"}, files={"file": ("a.zip", b"")})
+    assert r.status_code == 400 and "empty" in r.json()["error"]
+
+
+def test_bad_frames_fail_the_job_with_a_clear_message(client):
+    meta = {"kind": "focus_stack", "frames": [{"file": f"{i}.png", "wd_mm": 5.0 + i / 100} for i in range(3)]}
+    for bad, msg in ((_png(size=(32, 24)), "same size"), (b"this is not a png", "cannot be read as an image")):
+        z = make_zip({"meta.json": meta, "0.png": _png(), "1.png": _png(120), "2.png": bad})
+        s = wait_done(client, client.post("/api/jobs", data={"kind": "s2"}, files={"file": ("a.zip", z)}).json()["job_id"])
+        assert s["status"] == "failed" and msg in s["error"] and "Frame 3 ('2.png')" in s["error"], s
 
 
 def test_bad_requests(client):
@@ -152,7 +281,7 @@ def test_bad_requests(client):
         (dict(data={"kind": "s2", "params": '{"nope": 1}'}, files={"file": ("a.zip", z)}), "unknown parameter"),
         (dict(data={"kind": "s2", "params": '{"window_px": 2}'}, files={"file": ("a.zip", z)}), "between"),
         (dict(data={"kind": "s2"}, files={"file": ("a.zip", b"not a zip")}), "not a zip"),
-        (dict(data={"kind": "s3"}, files={"file": ("a.zip", z)}), "needs 'tilt_series'"),
+        (dict(data={"kind": "s3"}, files={"file": ("a.zip", z)}), "S3 tab needs a tilt series"),
         (dict(data={"kind": "s2"}), "bad request"),
     ]
     for kw, msg in cases:
