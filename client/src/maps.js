@@ -66,15 +66,22 @@ const lengthLabel = (nm) => (nm >= 1000 ? nm / 1000 + UM : nm + " nm");
 
 /** Pixel size (nm) of a run's images from its meta.json, or null when the file is missing or has no pixel size.
  *  The size is per pixel of the recorded frames; imageWidth is their width, so a resized result still scales right. */
-export async function loadPixelSize(metaUrl) {
+export async function loadJson(url) {
   try {
-    const r = await fetch(metaUrl);
-    if (!r.ok) return null;
-    const m = await r.json();
-    return m.pixel_nm > 0 ? { pixelNm: m.pixel_nm, imageWidth: m.image_size && m.image_size[0] } : null;
+    const r = await fetch(url);
+    return r.ok ? await r.json() : null;
   } catch {
     return null;
   }
+}
+
+/** { pixelNm, imageWidth } from a parsed meta.json, or null when it has no pixel size. */
+export function pixelSizeOf(meta) {
+  return meta && meta.pixel_nm > 0 ? { pixelNm: meta.pixel_nm, imageWidth: meta.image_size && meta.image_size[0] } : null;
+}
+
+export async function loadPixelSize(metaUrl) {
+  return pixelSizeOf(await loadJson(metaUrl));
 }
 
 /** Show the height and working distance under the mouse. pixelUrl(x, y) gives the JSON endpoint of the run or job.

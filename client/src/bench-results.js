@@ -5,7 +5,8 @@ import { showViewer } from "./viewer.js";
 import { icons } from "./icons.js";
 import { labelOf } from "./units.js";
 import { when } from "./time.js";
-import { mapPanels, attachPixelReadout, errorLegend, loadPixelSize } from "./maps.js";
+import { mapPanels, attachPixelReadout, errorLegend, loadJson, pixelSizeOf } from "./maps.js";
+import { stackFrames, showFrames } from "./frames.js";
 
 const POLL_MS = 1000;
 const SCORE_KEYS = ["score", "in_focus_fraction", "height_rms_nm", "f_score", "precision", "recall", "tau_nm",
@@ -101,11 +102,21 @@ export function showBenchResults(app, runId) {
         wdUrl: `/api/runs/${encodeURIComponent(runId)}/wd_preview.png?colours=2`,
         ranges: run.color_ranges, extra,
       });
-      // the scale bar needs the pixel size from meta.json, so read that first (no meta.json: no scale bar)
+      // meta.json gives the pixel size (scale bar) and the recorded frames (focus stack viewer at the end)
       const pixelUrl = (x, y) => `/api/runs/${encodeURIComponent(runId)}/pixel?x=${x}&y=${y}`;
-      const scaleOf = files.includes("meta.json") ? loadPixelSize(runFileUrl(runId, "meta.json")) : Promise.resolve(null);
-      scaleOf.then((scale) => { if (!stopped) attachPixelReadout(box, pixelUrl, { scale }); });
-      return null;
+      const metaOf = files.includes("meta.json") ? loadJson(runFileUrl(runId, "meta.json")) : Promise.resolve(null);
+      let stopFrames = null;
+      metaOf.then((meta) => {
+        if (stopped) return;
+        attachPixelReadout(box, pixelUrl, { scale: pixelSizeOf(meta) });
+        const frames = stackFrames(meta, run.color_ranges && run.color_ranges.wd_levels).filter((f) => files.includes(f.file));
+        const thumbOf = (file) => {
+          const t = file.replace(/^frames\/(.*)\.png$/, "thumbs/$1.jpg");
+          return files.includes(t) ? runFileUrl(runId, t) : null;
+        };
+        stopFrames = showFrames(box, frames, (file) => runFileUrl(runId, file), thumbOf);
+      });
+      return () => { if (stopFrames) stopFrames(); };
     }
     box.innerHTML = `<div id="viewer-box"></div>`;
     return showViewer($("viewer-box"), (name) => runFileUrl(runId, name), files);

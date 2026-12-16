@@ -179,3 +179,11 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 /* Scale bar on the merged image: a white bar with a dark edge and a label, bottom left */
 .scalebar { position: absolute; left: 0.6rem; bottom: 0.6rem; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; pointer-events: none; color: #fff; font: 600 0.78rem system-ui, sans-serif; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 0 5px #000; }
 .scalebar .sb-line { display: block; height: 4px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.75); }
+
+/* Focus stack viewer at the end of the report */
+.frames .frame-controls { display: flex; align-items: center; gap: 0.7rem; margin: 0.4rem 0 0.7rem; flex-wrap: wrap; }
+.frames input[type="range"] { flex: 1 1 14rem; min-width: 10rem; accent-color: var(--accent); }
+.frames .frame-label { font-size: 0.92rem; }
+.frames .frame-label .muted { color: var(--muted); }
+.frames .frame-stage { display: grid; place-items: center; background: #111; border-radius: 8px; overflow: hidden; }
+.frames .frame-stage img { display: block; max-width: 100%; max-height: 78vh; width: auto; height: auto; image-rendering: pixelated; }
