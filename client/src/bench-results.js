@@ -5,7 +5,7 @@ import { showViewer } from "./viewer.js";
 import { icons } from "./icons.js";
 import { labelOf } from "./units.js";
 import { when } from "./time.js";
-import { mapPanels, attachPixelReadout, errorLegend } from "./maps.js";
+import { mapPanels, attachPixelReadout, errorLegend, loadPixelSize } from "./maps.js";
 
 const POLL_MS = 1000;
 const SCORE_KEYS = ["score", "in_focus_fraction", "height_rms_nm", "f_score", "precision", "recall", "tau_nm",
@@ -101,7 +101,10 @@ export function showBenchResults(app, runId) {
         wdUrl: `/api/runs/${encodeURIComponent(runId)}/wd_preview.png?colours=2`,
         ranges: run.color_ranges, extra,
       });
-      attachPixelReadout(box, (x, y) => `/api/runs/${encodeURIComponent(runId)}/pixel?x=${x}&y=${y}`);
+      // the scale bar needs the pixel size from meta.json, so read that first (no meta.json: no scale bar)
+      const pixelUrl = (x, y) => `/api/runs/${encodeURIComponent(runId)}/pixel?x=${x}&y=${y}`;
+      const scaleOf = files.includes("meta.json") ? loadPixelSize(runFileUrl(runId, "meta.json")) : Promise.resolve(null);
+      scaleOf.then((scale) => { if (!stopped) attachPixelReadout(box, pixelUrl, { scale }); });
       return null;
     }
     box.innerHTML = `<div id="viewer-box"></div>`;

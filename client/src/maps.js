@@ -30,7 +30,7 @@ export function wdLegend(ranges) {
   // One colour per recorded frame, shortest working distance (highest points) first. A frame that no pixel picked is marked unused.
   const pct = (s) => (s > 0 && s < 0.001 ? "<0.1%" : (s * 100).toFixed(1) + "%");
   const items = lv.map((l, i) => `<li class="${l.share === 0 ? "unused" : ""}"><span class="swatch" style="background:${l.color}"></span>
-    <span class="sw-text"><b>${i + 1}</b> ${l.mm.toFixed(4)} mm<br><small>${l.share == null ? "" : l.share === 0 ? "unused" : pct(l.share) + " of pixels"}</small></span></li>`).join("");
+    <span class="sw-text"><b>${i + 1}</b> ${(l.mm * 1000).toFixed(1)}${UM}<br><small>${l.share == null ? "" : l.share === 0 ? "unused" : pct(l.share) + " of pixels"}</small></span></li>`).join("");
   const used = lv.filter((l) => l.share > 0).length;
   return `<div class="legend"><p class="hint"><b>${lv.length}</b> frames recorded, <b>${used}</b> used by at least one pixel.</p><ul class="swatches">${items}</ul>
     <p class="hint">Each colour is one frame: the working distance it was recorded at, as the instrument reports it. Listed from the shortest distance (highest points, red) to the longest (lowest points, blue). A frame no pixel picked has nothing in focus at its height: the stack reached above or below the surface there.</p></div>`;
@@ -56,8 +56,30 @@ export function mapPanels({ imageUrl, heightUrl, wdUrl, ranges, extra = "" }) {
 
 const ZOOM = 3;                               // magnification after a click
 
-/** Show the height and working distance under the mouse. pixelUrl(x, y) gives the JSON endpoint of the run or job. */
-export function attachPixelReadout(root, pixelUrl) {
+// A "nice" scale bar length (1, 2 or 5 times a power of ten) near `nm`, and its label.
+function niceLength(nm) {
+  const p = 10 ** Math.floor(Math.log10(nm));
+  const f = nm / p;
+  return (f >= 5 ? 5 : f >= 2 ? 2 : 1) * p;
+}
+const lengthLabel = (nm) => (nm >= 1000 ? nm / 1000 + UM : nm + " nm");
+
+/** Pixel size (nm) of a run's images from its meta.json, or null when the file is missing or has no pixel size.
+ *  The size is per pixel of the recorded frames; imageWidth is their width, so a resized result still scales right. */
+export async function loadPixelSize(metaUrl) {
+  try {
+    const r = await fetch(metaUrl);
+    if (!r.ok) return null;
+    const m = await r.json();
+    return m.pixel_nm > 0 ? { pixelNm: m.pixel_nm, imageWidth: m.image_size && m.image_size[0] } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Show the height and working distance under the mouse. pixelUrl(x, y) gives the JSON endpoint of the run or job.
+ *  opts.scale = { pixelNm, imageWidth } adds a scale bar to the merged image (it follows the zoom). */
+export function attachPixelReadout(root, pixelUrl, opts = {}) {
   const out = root.querySelector("#pixel-readout");
   if (!out) return;
   const hint = out.textContent;
@@ -72,7 +94,7 @@ export function attachPixelReadout(root, pixelUrl) {
     fetch(pixelUrl(x, y), { signal }).then((r) => (r.ok ? r.json() : null)).then((v) => {
       if (!v || signal.aborted) return;
       const h = v.height_um == null ? "no value" : v.height_um.toFixed(3) + UM;
-      const w = v.focus_wd_mm == null ? "no value" : v.focus_wd_mm.toFixed(5) + " mm";
+      const w = v.focus_wd_mm == null ? "no value" : (v.focus_wd_mm * 1000).toFixed(2) + UM;
       out.textContent = `pixel x ${v.x}, y ${v.y}:  height ${h}   |   working distance ${w}`;
     }).catch(() => {});
   }
@@ -83,10 +105,35 @@ export function attachPixelReadout(root, pixelUrl) {
     img.replaceWith(frame);
     frame.append(img);
     let zoomed = false;                       // click toggles the zoom; moving the mouse then pans the zoomed view
+
+    let bar = null;                           // scale bar on the merged image only
+    if (opts.scale && img.alt === "all-in-focus image") {
+      bar = document.createElement("div");
+      bar.className = "scalebar";
+      bar.innerHTML = '<span class="sb-label"></span><span class="sb-line"></span>';
+      frame.append(bar);
+    }
+    function updateBar() {
+      if (!bar || !img.naturalWidth) return;
+      const b = frame.getBoundingClientRect();
+      const cssPerPixel = Math.min(b.width / img.naturalWidth, b.height / img.naturalHeight) * (zoomed ? ZOOM : 1);
+      const { pixelNm, imageWidth } = opts.scale;
+      const nmPerCss = (pixelNm * (imageWidth ? imageWidth / img.naturalWidth : 1)) / cssPerPixel;
+      const nm = niceLength(nmPerCss * 90);   // aim for a bar about 90 screen pixels long
+      bar.querySelector(".sb-line").style.width = nm / nmPerCss + "px";
+      bar.querySelector(".sb-label").textContent = lengthLabel(nm);
+    }
+    if (bar) {
+      img.addEventListener("load", updateBar);
+      new ResizeObserver(updateBar).observe(frame);
+      updateBar();
+    }
+
     function reset() {
       zoomed = false;
       frame.classList.remove("zoomed");
       img.style.transform = "";
+      updateBar();
       clearTimeout(timer);
       timer = pending = null;
       request?.abort();
@@ -118,6 +165,7 @@ export function attachPixelReadout(root, pixelUrl) {
       frame.classList.toggle("zoomed", zoomed);
       if (zoomed) inspect(ev);
       else img.style.transform = "";
+      updateBar();
     });
   });
 }

@@ -147,7 +147,7 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 .swatches small { color: var(--muted); }
 .swatches .sw-text { line-height: 1.15; }
 
-.map-zoom { overflow: hidden; border-radius: 8px; cursor: zoom-in; }
+.map-zoom { position: relative; overflow: hidden; border-radius: 8px; cursor: zoom-in; }
 .map-zoom.zoomed { cursor: zoom-out; }
 .map-zoom img.pixmap { pointer-events: none; }
 
@@ -167,3 +167,7 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 .runs-table.summary { min-width: min(100%, 22rem); }
 .runs-table.summary tr.group th { color: var(--accent); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; padding-top: 0.45rem; border-bottom: 1px solid var(--line); }
 .runs-table.summary td.hint { color: var(--muted); }
+
+/* Scale bar on the merged image: a white bar with a dark edge and a label, bottom left */
+.scalebar { position: absolute; left: 0.6rem; bottom: 0.6rem; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; pointer-events: none; color: #fff; font: 600 0.78rem system-ui, sans-serif; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.scalebar .sb-line { display: block; height: 4px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.75); }
