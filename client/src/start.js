@@ -3,6 +3,7 @@ import { showRecent } from "./recent.js";
 import { listExamples, runExample } from "./api.js";
 import { pending } from "./state.js";
 import { icons } from "./icons.js";
+import { showZipPreview } from "./zippreview.js";
 
 export function showStart(app) {
   app.innerHTML = `
@@ -23,6 +24,7 @@ export function showStart(app) {
           ${icons.file}<span id="file-info" aria-live="polite">No file chosen.</span>
           <button type="button" id="remove-file" aria-label="Remove selected file" title="Remove selected file" hidden>${icons.trash}</button>
         </div>
+        <div id="zip-preview" class="zip-preview"></div>
         <div class="row">
           <button id="next" class="btn primary" disabled>Next: settings ${icons.next}</button>
           <span class="grow"></span>
@@ -45,6 +47,16 @@ export function showStart(app) {
   const drop = $("drop");
   const input = $("file");
 
+  // The picture preview of the chosen zip. Redrawn only when the file itself changes, not on a tab switch.
+  let previewOf = null;
+  let stopPreview = null;
+  function renderPreview() {
+    if (previewOf === pending.file) return;
+    previewOf = pending.file;
+    if (stopPreview) { stopPreview(); stopPreview = null; }
+    if (pending.file) stopPreview = showZipPreview($("zip-preview"), pending.file);
+  }
+
   function refresh() {
     $("tab-s2").classList.toggle("active", pending.kind === "s2");
     $("tab-s3").classList.toggle("active", pending.kind === "s3");
@@ -54,6 +66,8 @@ export function showStart(app) {
     $("chip").classList.toggle("empty", !pending.file);
     $("remove-file").hidden = !pending.file;
     $("next").disabled = !pending.file;
+    document.getElementById("step-2").classList.toggle("disabled", !pending.file);
+    renderPreview();
     renderExamples();
   }
 
@@ -118,4 +132,5 @@ export function showStart(app) {
     .catch((e) => { $("examples").textContent = ""; $("example-error").textContent = e.message; });
 
   refresh();
+  return () => { if (stopPreview) stopPreview(); };   // frees the picture URLs when the screen is left
 }
