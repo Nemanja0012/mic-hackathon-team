@@ -34,11 +34,18 @@ def _bench():
     return registry, report, run
 
 
+def pool_width() -> int:
+    """How many runs may play at once: one per twin the app may use (bench/backends.ports), at least one."""
+    _bench()
+    from bench import backends
+    return max(1, len(backends.ports()))
+
+
 def bench_pool(app) -> ProcessPoolExecutor:
-    """The bench's own pool, one process wide. Made on first use."""
+    """The bench's own pool, one process per microscope. Made on first use."""
     with _pool_lock:
         if getattr(app.state, "bench_pool", None) is None:
-            app.state.bench_pool = ProcessPoolExecutor(max_workers=1)
+            app.state.bench_pool = ProcessPoolExecutor(max_workers=pool_width())
         return app.state.bench_pool
 
 
@@ -108,9 +115,11 @@ def _exclusive_lock(f):
 
 
 def run_job(run_dir: str) -> None:
-    """Worker-process entry: wait for the single bench slot, then play the episode."""
+    """Worker-process entry: wait for the run's microscope, then play the episode. An acquisition on a twin holds
+    the lock of that twin, so two twins run side by side; runs on the harness share one lock, as before."""
     _, _, run = _bench()
-    lock = Path(run.runs_dir()) / ".bench.lock"
+    port = ((run.read_run(Path(run_dir)) or {}).get("microscope") or {}).get("port")
+    lock = Path(run.runs_dir()) / (".bench.%d.lock" % int(port) if port else ".bench.lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
     with open(lock, "w") as f, _exclusive_lock(f):
         run.execute_run(run_dir)
