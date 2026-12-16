@@ -1,0 +1,31 @@
+{
+ "task": "S3-d",
+ "seed": 4,
+ "tau_um": 0.02,
+ "roi_um": 3.0,
+ "instrument_s": 465.5243454979644,
+ "vote_cell_tau": 0.647,
+ "cloud_points": 291092,
+ "circle_cover": 0.107,
+ "image_spheres": 0,
+ "image_explains": 0.0,
+ "cloud_spheres": 10,
+ "cloud_explains": 0.8621734671537052,
+ "mode": "cloud + sphere fill",
+ "mesh_triangles": 313366,
+ "compute_s": 78,
+ "model": {
+  "f_score": 0.8332,
+  "precision": 0.7594,
+  "recall": 0.9229,
+  "score": 0.8332,
+  "score_formula": 0.662
+ },
+ "mesh": {
+  "f_score": 0.7262,
+  "precision": 0.6194,
+  "recall": 0.8776,
+  "score": 0.7262,
+  "score_formula": 0.577
+ }
+}

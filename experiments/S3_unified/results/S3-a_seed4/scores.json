@@ -1,0 +1,29 @@
+{
+ "task": "S3-a",
+ "seed": 4,
+ "tau_um": 0.015,
+ "roi_um": 2.0,
+ "instrument_s": 598.4593850678843,
+ "vote_cell_tau": 0.576,
+ "cloud_points": 230968,
+ "circle_cover": 0.632,
+ "image_spheres": 85,
+ "image_explains": 0.7241876974685025,
+ "mode": "image spheres",
+ "mesh_triangles": 340907,
+ "compute_s": 75,
+ "model": {
+  "f_score": 0.9287,
+  "precision": 0.9066,
+  "recall": 0.952,
+  "score": 0.9287,
+  "score_formula": 0.697
+ },
+ "mesh": {
+  "f_score": 0.9243,
+  "precision": 0.8945,
+  "recall": 0.9563,
+  "score": 0.9243,
+  "score_formula": 0.6937
+ }
+}
