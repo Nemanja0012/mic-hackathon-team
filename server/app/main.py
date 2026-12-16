@@ -167,11 +167,12 @@ async def create_job(request: Request, kind: str = Form(...), file: UploadFile =
                 raise _error(400, "meta.json is not valid JSON")
             if not isinstance(meta, dict):
                 raise _error(400, "Invalid metadata object")
+            prefix = meta_name[:-len("meta.json")]
+            meta = pipeline.normalize_meta(meta, zf.namelist(), prefix)   # also accepts the challenge export
             if kind == "s2" and meta.get("kind") == "focus_stack":
                 frames = meta.get("frames")
                 if not isinstance(frames, list) or not frames:
                     raise _error(400, "A focus stack needs at least one frame")
-                prefix = meta_name[:-len("meta.json")]
                 wds = set()
                 for frame in frames:
                     if not isinstance(frame, dict):
