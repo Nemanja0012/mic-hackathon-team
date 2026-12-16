@@ -276,3 +276,21 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 .depth-img { display: block; width: 100%; max-height: 70vh; object-fit: contain; background: var(--chip); border-radius: 8px; }
 .depth-legend { display: flex; align-items: center; gap: 0.6rem; margin: 0.6rem 0 0.2rem; font-size: 0.85rem; color: var(--muted); }
 .depth-legend .bar { flex: 1; height: 0.8rem; border-radius: 4px; border: 1px solid var(--line); }
+
+/* Upload preview tied to meta.json: set details, check messages, per-image details */
+.zip-meta { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.2rem 0 0.5rem; }
+.zip-chip { font-size: 0.78rem; background: var(--chip); border-radius: 999px; padding: 0.15rem 0.6rem; color: var(--muted); }
+.zip-chip b { font-weight: 600; color: var(--ink); }
+.zip-chip i { font-style: normal; }
+.zip-check { margin-bottom: 0.6rem; display: grid; gap: 0.3rem; }
+.zip-note { font-size: 0.86rem; padding: 0.35rem 0.6rem; border-radius: 8px; border: 1px solid var(--line); }
+.zip-note.ok { background: var(--good-soft); border-color: transparent; color: var(--good); }
+.zip-note.warn { background: var(--warn-bg); border-color: var(--warn-line); }
+.zip-note.bad { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
+.zip-thumb figcaption { display: flex; flex-direction: column; gap: 0; white-space: normal; }
+.zip-thumb figcaption .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.zip-thumb figcaption small { font-size: 0.68rem; min-height: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zip-thumb.unlisted { border-style: dashed; }
+.zip-thumb.unlisted figcaption small { color: var(--warn-line); font-weight: 600; }
+.zip-thumb.bad-size { border-color: var(--bad); }
+.zip-thumb.bad-size figcaption small { color: var(--bad); font-weight: 600; }
