@@ -1,0 +1,40 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<title>Шёлковая бумага · InLens и SE2</title>
+<style>
+*{box-sizing:border-box}body{background:#10191e;color:#e7eff0;margin:2vw auto;width:95%;max-width:1620px;font:16px system-ui}
+h1{font-size:clamp(22px,3vw,32px);margin:4px 0 16px}header,nav,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between}small,p{color:#b7c8d0}select,button{background:#1d3039;border:1px solid #42606b;border-radius:6px;color:white;padding:8px;font:inherit}
+button{cursor:pointer}input{accent-color:#61dbbf;flex:1;min-width:90px}nav{margin:15px 0}output{font-variant-numeric:tabular-nums;color:#79e0c6}
+main{display:grid;grid-template-columns:1fr 1fr;gap:12px}article{min-width:0}.view{position:relative;overflow:hidden;cursor:crosshair;aspect-ratio:4/3;background:black}
+img{width:100%;display:block;transform-origin:50% 50%}.bar{position:absolute;bottom:4%;left:4%;background:#000b;text-align:center;padding:4px 0;font-size:13px;border-bottom:4px solid white}
+b{font-size:20px}article .row{justify-content:space-between;margin-bottom:8px}p{font-size:14px;line-height:1.6}button:hover{border-color:#61dbbf}
+</style><header><h1>Шёлковая бумага · GeminiSEM</h1><div class="row"><select id="field" aria-label="Поле"></select><select id="mode" aria-label="Вид"><option>Исходные кадры</option><option>Сборка в фокусе</option></select><select id="zoom" aria-label="Увеличение"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></div></header>
+<small id="setup"></small>
+<nav><button id="prev">←</button><input type="range" id="index" min="0" aria-label="Номер кадра"><button id="next">→</button><output id="plane"></output></nav>
+<main></main>
+<p>Выберите увеличение и наведите курсор на нужное место. Обе панели показывают одну область. Стрелки меняют WD. Исходные PNG отображаются без растяжки контраста. Подписи над снимками относятся ко всей реконструкции.</p>
+<script>
+const data=__DATA__, $=id=>document.getElementById(id);
+const field=$('field'),mode=$('mode'),slider=$('index'),zoom=$('zoom');
+data.forEach((x,i)=>field.add(new Option(x.name,i)));
+document.querySelector('main').innerHTML=['InLens','SE2'].map((v,i)=>`<article><div class="row"><b>${v}</b><small id="score${i}"></small></div><div class="view"><img id="im${i}" alt="${v}"><div class="bar" id="bar${i}"></div></div></article>`).join('');
+const ims=[$('im0'),$('im1')];
+function show(reset=false){
+const a=data[field.selectedIndex], n=a.frames.length;
+slider.max=n-1;if(reset)slider.value=Math.floor(n/2);
+const k=+slider.value, merged=mode.selectedIndex===1;
+$('setup').textContent=a.setup;
+$('plane').textContent=merged?'Каждый пиксель взят из своего кадра':`Кадр ${k+1} / ${n}   ·   WD ${a.frames[k].wd_mm.toFixed(6)} мм`;
+slider.disabled=merged;$('prev').disabled=merged||k===0;$('next').disabled=merged||k===n-1;
+ims.forEach((im,i)=>{
+im.src=a.path[i]+'/'+(merged?'all_in_focus.png':a.frames[k].file);
+im.style.transform='scale('+zoom.value+')';
+$('score'+i).textContent=a.labels[i];const bar=$('bar'+i);
+bar.textContent=a.bar+' мкм';bar.style.width=100*a.bar*zoom.value/a.width+'%';
+});}
+document.querySelectorAll('.view').forEach(el=>el.onpointermove=e=>{const r=el.getBoundingClientRect();ims.forEach(im=>im.style.transformOrigin=100*(e.clientX-r.left)/r.width+'% '+100*(e.clientY-r.top)/r.height+'%')});
+field.onchange=()=>show(true);mode.onchange=zoom.onchange=slider.oninput=()=>show();
+$('prev').onclick=()=>{slider.stepDown();show()};$('next').onclick=()=>{slider.stepUp();show()};
+document.onkeydown=e=>{if(e.target.tagName==='SELECT')return;if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();$(e.key==='ArrowLeft'?'prev':'next').click()}};
+show(true);
+</script></html>

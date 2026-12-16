@@ -31,3 +31,116 @@ Rules:
 - Practice seeds are for development. Mark any run on seeds you never tuned on as FINAL.
 - Log failed and bad runs too.
 - Write the exact command or script name in Notes so someone else can repeat it.
+
+## Silk paper, 60 µm working-distance sweep
+
+EDMORE practice with static geometry caching. See [protocol](SILK.md). Each setting below uses InLens, 20 µm aperture, scan rate 5, a reset of MAG after WD, and one extra validated grab for scoring. Baselines retain Petar's WD grid. Seed 3 was used for selection. Seed 9 is a separate field. The first validation attempt timed out and was rerun. Early pilot runs stopped before scoring to correct API response handling, aperture and performance.
+
+| UTC | Task | Seed | Frames | WD span / step (µm) | Window (px) | Shift (µm) | In focus (%) | RMS (µm) | Time (s) | Score |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-15 21:17 | S2-c | 3 | 5 | 60.0 / 15.0 | 61 | 8 | 93.837 | 12.4572 | 37.96 | 0.0070281 |
+| 2026-12-15 21:17 | S2-c | 3 | 7 | 60.0 / 10.0 | 61 | 0 | 94.021 | 12.5306 | 49.39 | 0.00687779 |
+| 2026-12-15 21:17 | S2-c | 3 | 7 | 60.0 / 10.0 | 61 | 8 | 94.396 | 12.5734 | 49.96 | 0.00687586 |
+| 2026-12-15 21:18 | S2-c | 3 | 13 | 60.0 / 5.0 | 61 | 8 | 95.521 | 12.4356 | 83.95 | 0.00668471 |
+| 2026-12-15 21:01 | S2-c | 3 | 9 | 80.0 / 10.0 | 21 | Petar | 93.154 | 12.9249 | 62.69 | 0.00647541 |
+| 2026-12-15 21:01 | S2-c | 3 | 5 | 60.0 / 15.0 | 21 | 0 | 93.736 | 13.9193 | 39.07 | 0.00627743 |
+| 2026-12-15 21:00 | S2-c | 3 | 7 | 60.0 / 10.0 | 21 | 0 | 90.676 | 14.031 | 49.81 | 0.00592497 |
+| 2026-12-15 21:00 | S2-c | 3 | 13 | 60.0 / 5.0 | 21 | 0 | 92.548 | 13.6832 | 86.96 | 0.00586462 |
+| 2026-12-15 21:01 | S2-d | 3 | 11 | 60.0 / 6.0 | 121 | 0 | 58.542 | 12.3316 | 73.61 | 0.00419455 |
+| 2026-12-15 21:01 | S2-d | 3 | 11 | 60.0 / 6.0 | 121 | 8 | 54.447 | 11.7484 | 71.22 | 0.00410772 |
+| 2026-12-15 21:02 | S2-d | 3 | 16 | 60.0 / 4.0 | 121 | 8 | 55.504 | 11.6058 | 100.48 | 0.00406143 |
+| 2026-12-15 21:16 | S2-d | 3 | 21 | 60.0 / 3.0 | 121 | 8 | 56.47 | 11.4201 | 132.06 | 0.0040176 |
+| 2026-12-15 20:59 | S2-d | 3 | 16 | 60.0 / 4.0 | 21 | 0 | 24.41 | 14.737 | 100.01 | 0.00141016 |
+| 2026-12-15 20:58 | S2-d | 3 | 11 | 60.0 / 6.0 | 21 | 0 | 24.067 | 15.1942 | 72.02 | 0.00140495 |
+| 2026-12-15 20:58 | S2-d | 3 | 21 | 60.0 / 3.0 | 21 | 0 | 24.887 | 14.6972 | 128.3 | 0.0013856 |
+| 2026-12-15 20:59 | S2-d | 3 | 22 | 81.9 / 3.9 | 21 | Petar | 25.057 | 15.2132 | 136.31 | 0.00133337 |
+| 2026-12-15 21:18 | S2-c | 9 | 9 | 80.0 / 10.0 | 21 | Petar | 90.499 | 14.2632 | 59.77 | 0.00573004 |
+| 2026-12-15 21:19 | S2-c | 9 | 5 | 60.0 / 15.0 | 61 | 8 | 85.032 | 15.3435 | 38.81 | 0.00517151 |
+| 2026-12-15 21:18 | S2-c | 9 | 5 | 60.0 / 15.0 | 21 | 0 | 84.976 | 15.6619 | 38.19 | 0.00506861 |
+| 2026-12-15 21:19 | S2-d | 9 | 11 | 60.0 / 6.0 | 121 | 0 | 66.548 | 11.6226 | 74.33 | 0.00505121 |
+| 2026-12-15 21:19 | S2-d | 9 | 22 | 81.9 / 3.9 | 21 | Petar | 31.918 | 13.5202 | 134.41 | 0.00191451 |
+
+## Matched SE2 runs (2026-12-15, Liza)
+
+[Protocol and exact commands](SILK.md#paired-se2-acquisition). All settings matched to prior InLens stacks. Each row uses a complete SE2 series. Only single-detector scores use the official scorer. The last three columns report offline RMS in µm.
+
+|Task|Seed|Frames|SE2 focus %|SE2 RMS µm|Time s|SE2 score|Dual series|SE2 + InLens mask|SE2 + own mask|
+|---|---|---|---|---|---|---|---|---|---|
+|S2-c|3|5|94.083|11.744|47.172|0.007365|11.946|9.137|9.668|
+|S2-c|9|5|88.57|15.028|46.05|0.005437|14.815|11.819|12.332|
+|S2-d|3|11|75.502|8.508|82.823|0.007707|8.975|6.631|6.363|
+|S2-d|9|11|77.705|11.601|72.509|0.005925|11.875|7.833|8.115|
+
+## S2 multi-detector test, 2026-12-15, Liza
+
+Practice seed 17, same centre at two magnifications. The SE2 grids and InLens threshold (89 after Gaussian sigma 2 px, last WD) were fixed from prior work. For each task use InLens at the largest stack WD and aBSD A–D at the median WD of the SE2 per-pixel selection. Zero tilt. Use the same 20 µm aperture, scan rate 5, and 2048 × 1536 store as the single-detector runs.
+
+| Task | Detectors | Frames | RMS µm | Focus % | Cumulative s | Practice score |
+|---|---|---:|---:|---:|---:|---:|
+| S2-c | SE2 | 5 | 13.006 | 91.07 | 32.34 | 0.006593 |
+| S2-c | SE2 + InLens | 6 | 9.932 | 95.81 | 39.59 | 0.008959 |
+| S2-c | SE2 + InLens + aBSD | 10 | 9.681 | 96.14 | 65.11 | 0.008867 |
+| S2-d | SE2 | 11 | 11.529 | 56.61 | 67.13 | 0.004378 |
+| S2-d | SE2 + InLens | 12 | 9.692 | 55.16 | 74.32 | 0.005013 |
+| S2-d | SE2 + InLens + aBSD | 16 | 8.290 | 45.96 | 101.18 | 0.004687 |
+
+The three score_s2 checkpoints are cumulative in the same session, including diagnostic overhead. No score or reference was passed into the estimator. Each output pixel and WD are from the same recorded SE2 frame. The private simulator reuses the static rendering and ideal yields for identical views, with detector response, noise and blur applied to each exposure.
+
+Subtract each quadrant's 0.5th percentile and scale by its 75th percentile above this floor. This approximate normalization may confound signal and calibration. Rotate the difference signals into image coordinates and solve a weighted screened Poisson system at quarter resolution. A 2 µm regularization length, low visibility and edge gates limit smoothing across boundaries. Gradient correlations in the report are diagnostic only, on regions with confidence over 0.25, relief below 4 µm in an 11 px window, height over 3 µm and reference slope below 2. Height panels align the global offset to the reference for display.
+
+Offline variant keeps the SE2 + InLens image and recorded WD with the full height estimate. At the same full run time, estimated scores are 0.008837 (c) and 0.005626 (d). These are formula estimates, not fresh runs. The evaluation script saves both the selected outputs and estimates in the sibling silk-BSD folder.
+
+Reproduce in a clean output folder (the acquisition script refuses to overwrite an existing run). Execute each command only after the preceding command succeeds.
+
+```powershell
+$py = "../MLM3_Challenges/.venv/Scripts/python.exe"
+& $py silk_multidetector.py 17 S2-c S2-d
+& $py bsd_report.py 17
+& $py bsd_package.py 17
+& $py bsd_separate.py 17
+```
+
+## Silk-paper endpoint study, 2026-12-15, Liza
+
+Practice, two seeds. Each task acquires SE2 first (S2-c 5 planes at 15 µm, S2-d 11 at 6 µm), then InLens and four separate aBSD segments at each endpoint. Drift and stage errors are off. The same settings and static-view cache as the previous study were used. The reference geometry for seed 17 matches the earlier run. Noise differs for S2-d. The three checkpoints within each field share the exact SE2 stack. All cumulative scores below use score_s2.
+
+| Task | Seed | Method | Frames | In focus % | RMS µm | Seconds | Score |
+|---|---|---|---|---|---|---|---|
+| S2-c | 17 | SE2 | 5 | 91.067 | 13.006 | 32.298 | 0.006594 |
+| S2-c | 17 | SE2 + 2 InLens | 7 | 95.505 | 10.151 | 45.156 | 0.008665 |
+| S2-c | 17 | SE2 + 2 InLens + 8 aBSD | 15 | 95.505 | 9.911 | 93.208 | 0.008257 |
+| S2-d | 17 | SE2 | 11 | 56.688 | 11.532 | 66.797 | 0.004385 |
+| S2-d | 17 | SE2 + 2 InLens | 13 | 55.118 | 10.399 | 79.345 | 0.004637 |
+| S2-d | 17 | SE2 + 2 InLens + 8 aBSD | 21 | 55.118 | 9.076 | 126.823 | 0.004959 |
+| S2-c | 23 | SE2 | 5 | 94.963 | 11.873 | 33.222 | 0.007515 |
+| S2-c | 23 | SE2 + 2 InLens | 7 | 96.385 | 10.327 | 50.291 | 0.008529 |
+| S2-c | 23 | SE2 + 2 InLens + 8 aBSD | 15 | 96.385 | 10.007 | 99.839 | 0.008176 |
+| S2-d | 23 | SE2 | 11 | 65.748 | 9.172 | 67.334 | 0.006375 |
+| S2-d | 23 | SE2 + 2 InLens | 13 | 63.243 | 8.574 | 80.207 | 0.006432 |
+| S2-d | 23 | SE2 + 2 InLens + 8 aBSD | 21 | 63.243 | 7.262 | 128.319 | 0.007077 |
+
+AIF and WD use SE2 pixels with a substrate mask from the mean InLens image after smoothing (sigma 2 px, threshold 89). They were bit-identical before and after adding aBSD. For height, mix each corresponding quadrant using the same near weight a²/(a²+(1−a)²), a = clipped initial height / 60 µm. Use the prior screened gradient integration. The control runs used only one quadrant set with the same two-InLens guide. With that mask, one set at minimum WD had RMS within 0.04 µm of two sets on all four fields.
+
+An exploratory offline variant used only the largest-WD InLens frame to identify substrate and both InLens frames for the edge guide, with weights from the initial SE2 height. RMS for seeds 17 and 23 respectively was 9.70 and 9.90 µm on S2-c, 8.21 and 6.56 µm on S2-d. No timed score for this variant. These two samples do not establish generalization.
+
+Run in order in the team checkout with the challenge interpreter. Stop on any nonzero exit and review the reported input or acquisition error. Use a fresh sibling silk-endpoints directory. Existing acquisitions are protected from overwrite.
+
+    python endpoints.py 17 23
+    python endpoint_check.py 17 23
+    python endpoint_alternative.py
+    python endpoint_report.py 17 23
+
+## Paired silk benchmark, 15–16 December 2026, Liza
+
+EDMORE practice, two previously explored seeds, two magnifications per seed. Run paired_bench.py followed by paired_report.py. Team baseline cab62f0 with PETAR_STACK, window 21 and validated scale. Current uses the two endpoints and the max-WD InLens substrate mask. Both use the static view cache and one final control exposure. Scores include that exposure. The interrupted S2-d 17 Current session was restarted. Reference maps match exactly.
+
+|Task|Seed|Method|Frames incl. control|RMS µm|Focus %|Time s|Score|
+|---|---|---|---|---|---|---|---|
+|S2-c|17|Petar|10|13.626|89.152|60.244|0.0059027|
+|S2-c|17|Current|16|9.69|95.805|93.744|0.0084637|
+|S2-c|23|Petar|10|12.08|94.231|59.995|0.0070335|
+|S2-c|23|Current|16|9.896|96.474|93.8|0.0083464|
+|S2-d|17|Petar|23|17.315|31.599|139.239|0.0014727|
+|S2-d|17|Current|22|8.437|56.744|128.212|0.0054765|
+|S2-d|23|Petar|23|9.894|28.569|135.099|0.0023332|
+|S2-d|23|Current|22|6.562|66.198|128.219|0.0081873|

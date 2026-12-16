@@ -1,0 +1,31 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Шёлковая бумага · S2</title>
+<style>
+*{box-sizing:border-box}body{font:16px system-ui;color:#e7eff0;background:#10191e;margin:2vw auto;width:96%;max-width:1650px}
+h1{font-size:clamp(20px,3vw,30px);margin:5px 0}p,footer{color:#c5d4db;font-size:14px;line-height:1.6}
+nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+select,button{font:inherit;color:inherit;background:#1e323d;border:1px solid #446578;border-radius:7px;padding:8px;cursor:pointer;max-width:100%}
+aside{color:#75e3c3;margin:9px 0;min-height:25px;font-size:14px}
+main{display:grid;grid-template-columns:1fr 1fr;gap:12px}article{min-width:0}.box{position:relative;aspect-ratio:4/3;overflow:hidden;cursor:crosshair}
+img{display:block;width:100%}b{position:absolute;bottom:5%;left:4%;font-size:13px;text-align:center;background:#0009;border-bottom:4px solid white;padding:3px}
+a{color:#93d9ff}footer{margin-top:15px}.box:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,#ffffff60,#ffffff60) var(--x,50%) 0/1px 100% no-repeat,linear-gradient(#ffffff60,#ffffff60) 0 var(--y,50%)/100% 1px no-repeat;opacity:var(--on,0)}
+</style>
+<h1>Шёлковая бумага · GeminiSEM · seed __SEED__</h1>
+<p id="field"></p>
+<nav><select id="task" aria-label="Задача"><option>S2-c</option><option>S2-d</option></select>
+<button onclick="pair(2,4)">Вклад aBSD</button><button onclick="pair(4,6)">Сравнить с эталоном</button><button onclick="pair(8,9)">Сборка SE2</button><button onclick="pair(18,19)">Сегменты A и B</button>
+<select id="zoom" aria-label="Масштаб"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></nav>
+<main></main><footer>Увеличьте масштаб и наведите курсор на любое изображение. Обе панели перемещаются вместе. На картах высоты фиолетовый соответствует 0 мкм, жёлтый — 80 мкм. Нулевая отметка совмещена с эталоном только для визуализации.<br>
+<a href="height.png">Высота</a> · <a href="error.png">Ошибка</a> · <a href="slopes.png">Наклоны</a> · <a href="S2-c_raw.png">Кадры S2-c</a> · <a href="S2-d_raw.png">Кадры S2-d</a> · <a href="metrics.csv">Таблица</a></footer>
+<script>
+const groups=__DATA__, $=id=>document.getElementById(id);
+document.querySelector('main').innerHTML=[0,1].map(i=>`<article><select id="s${i}" aria-label="Слой ${i+1}"></select><aside id="a${i}"></aside><div class="box"><img alt="Сравнение" id="p${i}"><b id="b${i}"></b></div></article>`).join('');
+function pair(a,b){if(a===18){a=group.views.length-4;b=a+1} $('s0').selectedIndex=a;$('s1').selectedIndex=b;display()}
+let group;
+function init(){group=groups[$('task').selectedIndex];$('field').textContent=group.kv+' кВ   /   '+group.pitch.toFixed(2)+' нм на пиксель   /   2048 × 1536   /   апертура 20 мкм';
+for(const i of [0,1]){const sel=$('s'+i);sel.length=0;group.views.forEach(v=>sel.add(new Option(v.label)));sel.onchange=display}pair(2,4)}
+function display(){const z=+$('zoom').value;for(const i of [0,1]){const a=group.views[$('s'+i).selectedIndex],im=$('p'+i),bar=$('b'+i),len=group.kv===15?20:5;
+im.src=a.file;im.style.transform='scale('+z+')';im.style.filter=a.label.startsWith('aBSD')?'brightness(2)':'none';$('a'+i).textContent=a.extra;
+bar.style.width=100*len*z/(group.pitch*2.048)+'%';bar.textContent=len+' мкм'}}
+const boxes=document.querySelectorAll('.box');boxes.forEach(box=>{box.onpointermove=e=>{const r=box.getBoundingClientRect(),x=100*(e.clientX-r.left)/r.width+'%',y=100*(e.clientY-r.top)/r.height+'%';boxes.forEach(b=>{b.firstChild.style.transformOrigin=x+' '+y;b.style.setProperty('--x',x);b.style.setProperty('--y',y);b.style.setProperty('--on',1)})};box.onpointerleave=()=>boxes.forEach(b=>b.style.setProperty('--on',0))});$('task').onchange=init;$('zoom').onchange=display;init();
+</script></html>
