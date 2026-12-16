@@ -134,8 +134,8 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 @media (min-width: 620px) {
   .box:has(.run-summary) + #result:has(.panels) { flex: 1; min-height: 14rem; container-type: size; }
   .box:has(.run-summary) + #result .panels { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
-  .box:has(.run-summary) + #result .panels > .box:nth-child(-n+3) h2 { font-size: clamp(.8rem, 1.7vw, 1rem); min-height: 1.5rem; }
-  .box:has(.run-summary) + #result .panels > .box:nth-child(-n+3) img {
+  .box:has(.run-summary) + #result .panels > .box h2 { font-size: clamp(.8rem, 1.7vw, 1rem); min-height: 1.5rem; }
+  .box:has(.run-summary) + #result .panels > .box img {
     max-height: max(7rem, calc(100cqh - 6.5rem));
     background: transparent;
   }
