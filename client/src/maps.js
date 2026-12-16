@@ -45,7 +45,7 @@ export function errorLegend(lim) {
 /** Panels for the image, the height map and the WD map. Pass extra boxes (error map, score) as `extra` html. */
 export function mapPanels({ imageUrl, heightUrl, wdUrl, ranges, extra = "" }) {
   return `
-    <p class="pixel-readout" id="pixel-readout">Hover over an image to zoom in and inspect a pixel.</p>
+    <p class="pixel-readout" id="pixel-readout">Hover over an image to read a pixel. Click an image to zoom in, click again to zoom out.</p>
     <div class="panels">
       <div class="box"><h2>${icons.image} Merged image</h2><img class="pixmap" src="${imageUrl}" alt="all-in-focus image"></div>
       <div class="box"><h2>${icons.height} Height map</h2><img class="pixmap" src="${heightUrl}" alt="height map">${heightLegend(ranges)}</div>
@@ -53,6 +53,8 @@ export function mapPanels({ imageUrl, heightUrl, wdUrl, ranges, extra = "" }) {
       ${extra}
     </div>`;
 }
+
+const ZOOM = 3;                               // magnification after a click
 
 /** Show the height and working distance under the mouse. pixelUrl(x, y) gives the JSON endpoint of the run or job. */
 export function attachPixelReadout(root, pixelUrl) {
@@ -80,15 +82,17 @@ export function attachPixelReadout(root, pixelUrl) {
     frame.className = "map-zoom";
     img.replaceWith(frame);
     frame.append(img);
+    let zoomed = false;                       // click toggles the zoom; moving the mouse then pans the zoomed view
     function reset() {
+      zoomed = false;
+      frame.classList.remove("zoomed");
       img.style.transform = "";
       clearTimeout(timer);
       timer = pending = null;
       request?.abort();
       out.textContent = hint;
     }
-    frame.addEventListener("mouseleave", reset);
-    frame.addEventListener("mousemove", (ev) => {
+    function inspect(ev) {
       if (!img.naturalWidth) return;
       // Measure the unscaled viewport and account for object-fit: contain.
       const b = frame.getBoundingClientRect();
@@ -100,10 +104,20 @@ export function attachPixelReadout(root, pixelUrl) {
         reset();
         return;
       }
-      img.style.transformOrigin = `${px}px ${py}px`;
-      img.style.transform = "scale(3)";
+      if (zoomed) {
+        img.style.transformOrigin = `${px}px ${py}px`;
+        img.style.transform = `scale(${ZOOM})`;
+      }
       pending = { x, y };
       if (!timer) timer = setTimeout(updateReadout, 60);
+    }
+    frame.addEventListener("mouseleave", reset);
+    frame.addEventListener("mousemove", inspect);
+    frame.addEventListener("click", (ev) => {
+      zoomed = !zoomed;
+      frame.classList.toggle("zoomed", zoomed);
+      if (zoomed) inspect(ev);
+      else img.style.transform = "";
     });
   });
 }
