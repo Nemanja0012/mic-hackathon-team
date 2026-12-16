@@ -25,7 +25,11 @@ export function showStart(app) {
           <button type="button" id="remove-file" aria-label="Remove selected file" title="Remove selected file" hidden>${icons.trash}</button>
         </div>
         <div id="zip-preview" class="zip-preview"></div>
-        <button id="next" class="btn primary" disabled>Next: settings ${icons.next}</button>
+        <div class="row">
+          <button id="next" class="btn primary" disabled>Next: settings ${icons.next}</button>
+          <span class="grow"></span>
+          <button id="connect-sem" class="btn" title="Record the frames on the GeminiSEM twin instead of uploading them">${icons.play} Connect to GeminiSEM</button>
+        </div>
       </div>
       <div class="box">
         <h2>${icons.flask} Built-in examples</h2>
@@ -92,6 +96,7 @@ export function showStart(app) {
     choose(e.dataTransfer.files[0]);
   };
   $("next").onclick = () => { location.hash = "#/settings"; };
+  $("connect-sem").onclick = () => { location.hash = "#/sem/" + pending.kind; };
 
   let examples = null;
   function renderExamples() {

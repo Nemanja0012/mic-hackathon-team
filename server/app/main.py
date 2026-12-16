@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import config, files, frameset, jobs, maps, pipeline, runs_api
+from . import config, files, frameset, jobs, maps, pipeline, runs_api, sem_api
 from .frameset import FrameSetError
 from .params import DETECTORS, PARAMS, validate_params
 
@@ -104,6 +104,7 @@ def _submit(request: Request, kind: str, detector: str, params: dict, source: di
 
 
 app.include_router(runs_api.router)  # bench routes, see docs/decisions/0003
+app.include_router(sem_api.router)   # Connect to GeminiSEM: acquisitions on the microscope
 
 
 @app.get("/api/health")

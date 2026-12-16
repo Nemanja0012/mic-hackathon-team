@@ -9,6 +9,7 @@ import { showResults } from "./results.js";
 import { showSettings } from "./settings.js";
 import { showBenchStart } from "./bench-start.js";
 import { showBenchResults } from "./bench-results.js";
+import { showSem } from "./sem.js";
 
 const app = document.getElementById("app");
 
@@ -19,6 +20,7 @@ function route() {
   const hash = location.hash.replace(/^#/, "") || "/";
   const job = hash.match(/^\/job\/([A-Za-z0-9]+)$/);
   const run = hash.match(/^\/run\/([A-Za-z0-9_-]+)$/);
+  const sem = hash.match(/^\/sem\/(s2|s3)$/);
   const bench = hash === "/run" || run;
   const stepNow = hash === "/settings" ? 2 : job ? 3 : 1;
   for (const n of [1, 2, 3]) document.getElementById("step-" + n).classList.toggle("active", !bench && n === stepNow);
@@ -29,6 +31,8 @@ function route() {
     document.title = "SEM 3D surfaces: bench";
     if (run) dispose = showBenchResults(app, run[1]);
     else showBenchStart(app);
+  } else if (sem) {
+    dispose = showSem(app, sem[1]);
   } else if (hash === "/settings") {
     dispose = showSettings(app);
   } else if (job) {

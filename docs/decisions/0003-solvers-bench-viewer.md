@@ -126,7 +126,9 @@ python -m bench.run --solver s2_stack_baseline --tasks S2-a,S2-b,S2-c,S2-d --see
 python -m bench.report --tasks S2 --out runs/leaderboard.md
 ```
 
-Seed sets: `smoke` = [3], `dev` = [0..4], `holdout` = [500..509] (run rarely, numbers for the paper).
+Seed sets: `smoke` = [3], `dev` = [0..4]. The split into train, val and test seeds and the standard
+evaluation (`python -m bench.eval`) are in `docs/decisions/0005-evaluation-procedure.md`. The old `holdout`
+= [500..509] is now inside train.
 The bench opens the session, runs the solver, scores the submission, writes thumbnails, diagnostics and the run
 record. The report gives one table per task: mean score, its parts (in-focus fraction and height RMS, or P and R),
 instrument time, wall time and cost, per solver and parameter set. Rows we keep also go into `docs/EXPERIMENTS.md`.

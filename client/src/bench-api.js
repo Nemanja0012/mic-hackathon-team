@@ -6,10 +6,11 @@ async function request(path, options) {
   try {
     res = await fetch(path, options);
   } catch {
-    throw new Error("Cannot reach the server. Is it running?");
+    throw new Error("Cannot reach the server. Check your connection and that the server is running, then try again.");
   }
   if (!res.ok) {
-    let message = `server answered ${res.status}`;
+    let message = res.status >= 502 && res.status <= 504 ? "The server is not answering (it may be restarting). Try again in a moment."
+      : `The server answered with an error (${res.status}).`;
     try { message = (await res.json()).error || message; } catch { /* no JSON body */ }
     throw new Error(message);
   }
@@ -33,3 +34,12 @@ export const startRun = (solver, task, seed, params) =>
   });
 export const runFileUrl = (runId, path) => `/api/runs/${encodeURIComponent(runId)}/files/${path}`;
 export const listJobs = () => request("/api/jobs").then((r) => r.jobs);
+
+// Connect to GeminiSEM (server/app/sem_api.py)
+const post = (path, body) => request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+export const semStatus = () => request("/api/sem/status");
+export const semSamples = (stage) => request("/api/sem/samples?stage=" + stage).then((r) => r.samples);
+export const semPresets = (stage) => request("/api/sem/presets?stage=" + stage).then((r) => r.presets);
+export const semAlgorithms = (stage) => request("/api/sem/algorithms?stage=" + stage).then((r) => r.algorithms);
+export const semAcquire = (task, seed, params, solver) => post("/api/sem/acquire", { task, seed, params, solver });
+export const cancelRun = (id) => post(`/api/runs/${encodeURIComponent(id)}/cancel`);
