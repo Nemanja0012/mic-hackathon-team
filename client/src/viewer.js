@@ -26,7 +26,7 @@ export function showViewer(box, urlFor, files) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   stage.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
-  const BG = { light: new THREE.Color(0xf0f0f0), dark: new THREE.Color(0x0b111b) };  // follows the theme switch
+  const BG = { light: new THREE.Color(0xefede4), dark: new THREE.Color(0x141413) };  // follows the theme switch
   scene.background = BG.light;
   const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1e6);
   camera.up.set(0, 0, 1);
