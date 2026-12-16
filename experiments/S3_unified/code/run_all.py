@@ -4,7 +4,7 @@
   1. RoMa dense matches between neighbouring tilts -> triangulation with the exact stage cameras -> multi-pair vote fusion
   0. shape check: share of each view covered by detected circles; below 6 % (cubes, fractures) no sphere fit is run
   2. image sphere fit (circles in all views)   -> used if >= 8 spheres AND they explain >= 50 % of the cloud (3 tau)
-  3. else cloud sphere fit (normal voting)     -> used to fill gaps if spheres explain >= 80 % of the cloud (1.5 tau)
+  3. else cloud sphere fit (normal voting)     -> used to fill gaps if spheres explain >= 70 % of the cloud (1.5 tau)
   4. else the fused cloud as it is
 then a triangle mesh. The practice truth is read only afterwards, to score and draw what was recovered.
 

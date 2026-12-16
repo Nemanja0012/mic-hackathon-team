@@ -44,8 +44,8 @@ def image_spheres(data):
     # 1. circles per view, with the outer-rim radius
     det = []
     for img, b in zip(imgs, blur):
-        c = cv2.HoughCircles(cv2.GaussianBlur(img, (0, 0), 1.0), cv2.HOUGH_GRADIENT_ALT, dp=1.5, minDist=14,
-                             param1=200, param2=0.75, minRadius=9, maxRadius=34)
+        c = cv2.HoughCircles(cv2.GaussianBlur(img, (0, 0), 1.0), cv2.HOUGH_GRADIENT_ALT, dp=1.5, minDist=10,
+                             param1=200, param2=0.75, minRadius=6, maxRadius=34)
         out = []
         for x, y, r in (c[0] if c is not None else []):
             re, s, inner = edges(b, (x, y), r, 0.5, 8.0)

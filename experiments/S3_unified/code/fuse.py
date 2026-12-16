@@ -5,15 +5,15 @@ from cams import load_series
 from sparse import triangulate
 
 
-def fuse(data, tau, k_vote=0.75, min_votes=2, reproj=1.0, cert=0.1, zlo=-0.5, zhi=1.2):
+def fuse(data, tau, k_vote=0.75, min_votes=2, reproj=1.0, cert=0.1, zlo=-0.5, zhi=1.2, roma="roma", maxdt=10):
     meta, cams, _ = load_series(data)
     idx = {c.name: c for c in cams}
     roi = meta["roi_size_um"]
     half = roi / 2 * 1.02
     P, pid = [], []
-    for k, f in enumerate(sorted((data / "roma").glob("*.npz"))):
+    for k, f in enumerate(sorted((data / roma).glob("*.npz"))):
         a, b = f.stem.split("__")
-        if abs(int(a[1:3]) - int(b[1:3])) > 10:
+        if abs(int(a[1:3]) - int(b[1:3])) > maxdt:
             continue
         d = np.load(f)
         X, e = triangulate(idx[a], idx[b], d["pA"].astype(np.float64), d["pB"].astype(np.float64))
