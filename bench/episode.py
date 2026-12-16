@@ -11,6 +11,7 @@ The mlm3 helpers (``grab``, ``set_kv``, ``move_stage``, ``session.goto_region``)
 from __future__ import annotations
 
 import json
+import os
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -23,6 +24,18 @@ BLOCKED_CALLS = ("TwinTruth", "TwinLastTruth", "TwinProbe", "TwinColumn", "TwinS
 BLOCKED_ATTRS = ("sem",)
 STATE_AFTER = ("MoveStage",)          # v0: state only on frames and after stage moves
 THUMB_WIDTH = 256
+
+
+class RunCancelled(Exception):
+    """The user cancelled the run. Raised at the next instrument call, so no partial set reaches the analysis."""
+
+
+class ApertureError(ValueError):
+    """An S2 run asked for an aperture below 20 um: the task then scores 0, so it is refused."""
+
+
+MIN_S2_APERTURE_UM = 20.0
+RUN_TIMEOUT_S = float(os.environ.get("BENCH_RUN_TIMEOUT_S", "5400"))   # the organisers' limit per seed is 1.5 h
 
 
 class TruthAccessError(PermissionError):
@@ -88,6 +101,26 @@ class Recorder:
         self.frames = []                        # meta.json entries
         self.last_frame_shape = None
         self.last_frame_state = None
+        self.progress = {"n_frames": 0, "planned_frames": None, "step": "starting", "t_clock_s": 0.0}
+        self.cancel_path = self.run_dir / "cancel"
+
+    def check_cancel(self):
+        if self.cancel_path.exists():
+            raise RunCancelled("cancelled by the user")
+        if time.time() - self.t0_wall > RUN_TIMEOUT_S:
+            raise TimeoutError("the run took longer than %d min and was stopped (BENCH_RUN_TIMEOUT_S)"
+                               % (RUN_TIMEOUT_S // 60))
+
+    def write_progress(self, **fields):
+        """progress.json: what the run view shows while the run is going. Written atomically."""
+        self.progress.update(fields, n_frames=len(self.frames), t_clock_s=round(float(self.clock()), 2),
+                             t_wall_s=round(time.time() - self.t0_wall, 1))
+        tmp = self.run_dir / "progress.json.tmp"
+        try:
+            tmp.write_text(json.dumps(self.progress), encoding="utf-8")
+            tmp.replace(self.run_dir / "progress.json")
+        except OSError:
+            pass
 
     def close(self):
         if not self._f.closed:
@@ -125,6 +158,7 @@ class Recorder:
                             "pixel_nm": state.get("pixel_nm"), "t_clock_s": round(float(self.clock()), 4)})
         self.last_frame_shape = tuple(int(v) for v in shape)
         self.last_frame_state = state
+        self.write_progress()
 
     def meta(self, task, seed, instrument_time_s) -> dict:
         """meta.json in the frame-set format of INTERFACES.md. kind: focus_stack if only the WD changed, else
@@ -150,9 +184,28 @@ class InstrumentProxy:
     """Stands in for the session's SmartSEM object while a solver runs: logs every call, saves every frame,
     refuses the calls that read hidden state."""
 
-    def __init__(self, twin, recorder: Recorder):
+    def __init__(self, twin, recorder: Recorder, min_aperture_um: float | None = None, apertures_um=None):
         object.__setattr__(self, "_twin", twin)
         object.__setattr__(self, "_rec", recorder)
+        object.__setattr__(self, "_min_ap", min_aperture_um)
+        object.__setattr__(self, "_apertures", list(apertures_um or []))
+
+    def _check_aperture(self, name, args):
+        """S2: refuse a move to an aperture below the limit before it happens."""
+        if self._min_ap is None or name not in ("Set", "SetValue", "SetState") or len(args) < 2:
+            return
+        um = None
+        try:
+            if args[0] == "DP_APERTURE" and self._apertures:
+                um = float(self._apertures[int(args[1])])
+            elif args[0] == "AP_APERTURESIZE":
+                um = float(args[1]) * 1e6
+        except (TypeError, ValueError, IndexError):
+            return
+        if um is not None and um < self._min_ap - 1e-9:
+            self._rec.event("call", name, args=list(args), result="refused")
+            raise ApertureError("aperture %g um is below %g um: an S2 run that ends there scores 0, so it is "
+                                "refused" % (um, self._min_ap))
 
     def __getattr__(self, name):
         if name in BLOCKED_CALLS or name in BLOCKED_ATTRS:
@@ -165,6 +218,8 @@ class InstrumentProxy:
             return attr
 
         def call(*args):
+            self._rec.check_cancel()
+            self._check_aperture(name, args)
             t_before = self._rec.clock()
             out = attr(*args)
             state = read_state(self._twin) if name in STATE_AFTER else None
@@ -184,6 +239,7 @@ class InstrumentProxy:
         of the file it wrote as the next frame of the episode."""
         from PIL import Image
         rec = self._rec
+        rec.check_cancel()
         t_before = rec.clock()
         code = self._twin.Grab(*args)
         frame = thumb = None
@@ -211,6 +267,8 @@ class Episode:
         self.run_dir = Path(run_dir)
         self.recorder = Recorder(self.run_dir, lambda: self.session.clock_s)
         self.scope = None                       # the proxy while guarded() is active
+        self.min_aperture_um = MIN_S2_APERTURE_UM if str(self.task).startswith("S2") else None
+        self.apertures_um = None                # DP_APERTURE index -> um, set by the bench from the calibration
 
     @property
     def clock_s(self) -> float:
@@ -220,11 +278,18 @@ class Episode:
         """Free-form note into the trace."""
         self.recorder.event("note", event, args=fields)
 
+    def progress(self, step: str, planned_frames: int | None = None) -> None:
+        """Tell the run view what the solver is doing and, if known, how many frames it will take in total.
+        Also the place where a cancel request stops a solver between instrument calls."""
+        self.recorder.check_cancel()
+        extra = {} if planned_frames is None else {"planned_frames": int(planned_frames)}
+        self.recorder.write_progress(step=str(step), **extra)
+
     @contextmanager
     def guarded(self):
         """Put the proxy in place of session.twin; always put the real object back."""
         real = self.session.twin
-        proxy = InstrumentProxy(real, self.recorder)
+        proxy = InstrumentProxy(real, self.recorder, self.min_aperture_um, self.apertures_um)
         self.session.twin = proxy
         self.scope = proxy
         try:

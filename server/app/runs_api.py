@@ -172,7 +172,7 @@ def start(req: StartRequest, request: Request):
 
 def _summary(info):
     keys = ("run_id", "task", "seed", "solver", "status", "score", "instrument_time_s", "wall_time_s", "cost",
-            "created", "params")
+            "created", "params", "backend", "source")
     return {k: info.get(k) for k in keys}
 
 
@@ -196,6 +196,12 @@ def _dir(run_id):
 @router.get("/api/runs/{run_id}")
 def get_run(run_id: str):
     d, info = _dir(run_id)
+    if info.get("status") in ("queued", "running"):               # live: frames so far, the step, the clock
+        try:
+            info = {**info, "progress": json.loads((d / "progress.json").read_text(encoding="utf-8"))}
+        except (OSError, ValueError):
+            pass
+        info["cancel_requested"] = (d / "cancel").exists()
     if info.get("status") == "done" and str(info.get("task", "")).startswith("S2"):
         res = d / "result"
         have = info.get("color_ranges") or {}

@@ -130,6 +130,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 .status { display: inline-block; padding: 0.15rem 0.7rem; border-radius: 999px; font-size: 0.85rem; background: var(--chip); }
 .status.done { background: var(--good-soft); color: var(--good); }
 .status.failed { background: var(--fail-soft); color: var(--bad); }
+.status.cancelled { background: var(--chip); color: var(--muted); }
 .status.running, .status.queued { background: var(--accent-soft); color: var(--accent); }
 code { background: var(--code-bg); padding: 0.1rem 0.4rem; border-radius: 4px; font-size: 0.85rem; }
 .panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }

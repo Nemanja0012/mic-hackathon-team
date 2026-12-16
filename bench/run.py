@@ -26,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import registry
+from . import backends, registry
 from .env import REPO_ROOT, mlm3, task_spec
 
 # Seed split of the practice seeds (docs/decisions/0005). Seeds of one number share the specimen and the hidden
@@ -43,7 +43,9 @@ PRACTICE_SEED_LIMIT = 1000           # mlm3: truth is available for seeds below 
 def split_of(seed: int) -> str | None:
     """train, val, test or reserved for a practice seed, None for any other number."""
     return next((name for name, r in SPLITS.items() if int(seed) in r), None)
-STATUSES = ("queued", "running", "done", "failed")
+
+
+STATUSES = ("queued", "running", "done", "failed", "cancelled")
 
 
 def runs_dir() -> Path:
@@ -120,8 +122,8 @@ def git_commit() -> str | None:
 def prepare_run(solver: str, task: str, seed: int, params: dict | None = None, backend: str = "harness",
                 root: Path | None = None, allow_reserved: bool = False) -> Path:
     """Check the request and create the run folder with run.json (status queued). Returns the folder."""
-    if backend != "harness":
-        raise ValueError("v0 runs on the harness only")
+    if backend not in backends.BACKENDS:
+        raise ValueError("backend must be one of: %s" % ", ".join(backends.BACKENDS))
     task_spec(task)
     if not 0 <= int(seed) < PRACTICE_SEED_LIMIT:
         raise ValueError("seed %s is not a practice seed: use 0 to %d (scoring needs the truth of the task)"
@@ -220,16 +222,31 @@ def list_files(run_dir: Path) -> list:
 
 # ------------------------------------------------------------------------------------------- one episode
 def open_session(task, seed, backend="harness"):
-    """The session of an episode. v0: the in-process harness (option B). Tests replace this function."""
-    if backend != "harness":
-        raise ValueError("v0 runs on the harness only")
-    return mlm3().open_session(task, seed, prefer="harness")
+    """The session of an episode, on exactly the backend asked for (bench/backends.py). Tests replace this."""
+    return backends.open_session(task, seed, backend)
+
+
+def request_cancel(run_dir) -> bool:
+    """Ask a queued or running run to stop. It stops at its next instrument call. False if it already ended."""
+    run_dir = Path(run_dir)
+    info = read_run(run_dir)
+    if info is None or info.get("status") not in ("queued", "running"):
+        return False
+    (run_dir / "cancel").write_text(now_iso(), encoding="utf-8")
+    return True
+
+
+def _final_aperture_um(twin) -> float | None:
+    try:
+        return float(twin.Get("AP_APERTURESIZE", 0)[1]) * 1e6
+    except Exception:                           # noqa: BLE001 - not every test double answers this
+        return None
 
 
 def execute_run(run_dir) -> dict:
     """Play the episode of a prepared run folder, score it and finish run.json. Never raises for a solver error:
     the run ends as failed with the error in run.json and the traceback in error.txt."""
-    from .episode import Episode
+    from .episode import MIN_S2_APERTURE_UM, Episode, RunCancelled
     run_dir = Path(run_dir)
     info = read_run(run_dir)
     if info is None:
@@ -244,13 +261,34 @@ def execute_run(run_dir) -> dict:
         task, seed = info["task"], int(info["seed"])
         spec = task_spec(task)
         solver = registry.load(info["solver"])
+        if (run_dir / "cancel").exists():
+            raise RunCancelled("cancelled before it started")
         s = open_session(task, seed, info["backend"])
         ep = Episode(s, run_dir, workdir, spec)
+        try:
+            from mlm3.sem import CAL
+            ep.apertures_um = list(CAL["apertures_um"])
+        except Exception:                       # noqa: BLE001
+            pass
+        ep.recorder.write_progress(step="acquiring")
+        if task.startswith("S2") and ep.apertures_um:
+            ap0 = _final_aperture_um(s.twin)
+            if ap0 is not None and ap0 < MIN_S2_APERTURE_UM - 1e-6:    # left there by an earlier user of the twin
+                s.twin.Set("DP_APERTURE", ep.apertures_um.index(MIN_S2_APERTURE_UM))
+                ep.log("aperture_reset", was_um=ap0, now_um=MIN_S2_APERTURE_UM)
         ep.log("start", solver=info["solver"], params=info["params"], task=task, seed=seed)
         with ep.guarded():
             sub = solver.solve(ep, dict(info["params"]))
         info["solve_wall_s"] = round(time.time() - t0, 3)
         ep.log("submitted", instrument_time_s=s.clock_s)
+        ep.recorder.check_cancel()              # cancelled during the last call: nothing goes on to the analysis
+        ep.recorder.write_progress(step="scoring")
+        if task.startswith("S2"):
+            ap = _final_aperture_um(s.twin)
+            info["final_aperture_um"] = None if ap is None else round(ap, 2)
+            if ap is not None and ap < MIN_S2_APERTURE_UM - 1e-6:
+                raise ValueError("the run ended with a %.0f um aperture. S2 needs 20 um or larger, a smaller one "
+                                 "scores 0" % ap)
         if not isinstance(sub, dict):
             raise ValueError("solve() must return a dict, got %s" % type(sub).__name__)
         if task.startswith("S2"):
@@ -270,9 +308,16 @@ def execute_run(run_dir) -> dict:
         info["score"] = {k: (float(v) if isinstance(v, (float, np.floating)) else v) for k, v in score.items()}
         info["instrument_time_s"] = round(float(score.get("time_s", s.clock_s)), 4)
         info["status"] = "done"
+    except RunCancelled as e:
+        info["status"] = "cancelled"
+        info["error"] = "Cancelled: %s. The frames taken so far are kept, no result was made." % e
     except Exception as e:                      # the run fails, the bench goes on
         info["status"] = "failed"
         info["error"] = "%s: %s" % (type(e).__name__, e)
+        if isinstance(e, (ConnectionError, TimeoutError, OSError)) and info.get("backend") == backends.EDMORE:
+            n = len(ep.recorder.frames) if ep is not None else 0
+            info["error"] = ("The microscope stopped answering after %d frame(s): %s. The acquisition is incomplete, "
+                             "so nothing was reconstructed. Check the twin and start again." % (n, e))
         (run_dir / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
     finally:
         if ep is not None:
@@ -302,7 +347,7 @@ def main(argv=None) -> int:
     ap.add_argument("--tasks", required=True, help="S2-a,S2-b or S2 or S3")
     ap.add_argument("--seeds", default="smoke", help="%s or a comma list" % ", ".join(SEED_SETS))
     ap.add_argument("--params", default="{}", help="JSON object of solver parameters")
-    ap.add_argument("--backend", default="harness", choices=["harness"])
+    ap.add_argument("--backend", default="harness", choices=list(backends.BACKENDS))
     ap.add_argument("--runs-dir", default=None, help="default: runs/ in the repo or $BENCH_RUNS_DIR")
     ap.add_argument("--allow-reserved", action="store_true", help="allow the reserved seeds 900 to 999")
     a = ap.parse_args(argv)
