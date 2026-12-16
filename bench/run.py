@@ -298,6 +298,10 @@ def execute_run(run_dir) -> dict:
     except Exception as e:                      # the run fails, the bench goes on
         info["status"] = "failed"
         info["error"] = "%s: %s" % (type(e).__name__, e)
+        if isinstance(e, (ConnectionError, TimeoutError, OSError)) and info.get("backend") == backends.EDMORE:
+            n = len(ep.recorder.frames) if ep is not None else 0
+            info["error"] = ("The microscope stopped answering after %d frame(s): %s. The acquisition is incomplete, "
+                             "so nothing was reconstructed. Check the twin and start again." % (n, e))
         (run_dir / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
     finally:
         if ep is not None:

@@ -91,6 +91,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 .status { display: inline-block; padding: 0.15rem 0.7rem; border-radius: 999px; font-size: 0.85rem; background: #e5eaf3; }
 .status.done { background: #dcf3e6; color: var(--good); }
 .status.failed { background: #fbe0e1; color: var(--bad); }
+.status.cancelled { background: #f3ead6; color: #7a5a12; }
 .status.running, .status.queued { background: var(--accent-soft); color: var(--accent); }
 code { background: #eef1f6; padding: 0.1rem 0.4rem; border-radius: 4px; font-size: 0.85rem; }
 .panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }

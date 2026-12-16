@@ -1,6 +1,6 @@
 ﻿// Result screen for one bench run (docs/decisions/0003, "Result mode"). State comes from the server
 // (GET /api/runs/{id}) and the URL, so any tab can show the same run. Returns a dispose function.
-import { getRun, runFileUrl } from "./bench-api.js";
+import { getRun, runFileUrl, cancelRun } from "./bench-api.js";
 import { showViewer } from "./viewer.js";
 import { icons } from "./icons.js";
 import { labelOf } from "./units.js";
@@ -23,6 +23,7 @@ function fmt(v) {
 function summaryTable(run) {
   const setup = [
     ["task", run.task], ["solver", run.solver], ["seed", run.seed],
+    ["microscope", run.microscope ? run.microscope.label : run.backend], ["sample", run.sample],
     ["started", run.created ? when(run.created) : null],
     ["instrument time [s]", run.instrument_time_s != null ? run.instrument_time_s.toFixed(1) : null],
     ["wall time [s]", run.wall_time_s != null ? run.wall_time_s.toFixed(1) : null],
@@ -45,8 +46,10 @@ export function showBenchResults(app, runId) {
     <div class="box">
       <div class="row">
         <span class="grow">Run <code>${runId}</code> <span class="status" id="status">checking...</span></span>
+        <button id="cancel" class="btn" hidden>${icons.trash} Cancel</button>
         <button id="new" class="btn">${icons.plus} New run</button>
       </div>
+      <div id="progress" class="hint" role="status" hidden></div>
       <div class="run-summary"><div id="info"></div></div>
       <p id="error" class="error"></p>
     </div>
@@ -59,6 +62,29 @@ export function showBenchResults(app, runId) {
   let shown = false;
 
   $("new").onclick = () => { location.hash = "#/run"; };
+  $("cancel").onclick = async () => {
+    $("cancel").disabled = true;
+    try { await cancelRun(runId); } catch (e) { $("error").textContent = e.message; }
+  };
+
+  // While the run is queued or running: what it is doing, frames so far, elapsed and instrument time.
+  function showProgress(run) {
+    const live = run.status === "queued" || run.status === "running";
+    $("cancel").hidden = !live;
+    $("progress").hidden = !live;
+    if (!live) return;
+    const p = run.progress || {};
+    const since = run.started || run.created;
+    const elapsed = since ? Math.max(0, (Date.now() - new Date(since).getTime()) / 1000) : null;
+    const mmss = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+    const frames = p.n_frames != null ? `frame ${p.n_frames}${p.planned_frames ? " of " + p.planned_frames : ""}` : null;
+    $("progress").textContent = run.cancel_requested
+      ? "Cancel requested. The run stops at its next instrument call (a frame that is being recorded finishes first)."
+      : [run.status === "queued" ? "Waiting for the microscope" : (p.step || "running"), frames,
+         elapsed != null ? "elapsed " + mmss(elapsed) : null,
+         p.t_clock_s != null ? "instrument time " + p.t_clock_s.toFixed(1) + " s" : null].filter(Boolean).join("  ·  ");
+    if (run.cancel_requested) $("cancel").disabled = true;
+  }
 
   async function poll() {
     if (stopped) return;
@@ -74,7 +100,12 @@ export function showBenchResults(app, runId) {
     $("status").textContent = run.status;
     $("status").className = "status " + run.status;
     $("info").innerHTML = summaryTable(run);
+    showProgress(run);
 
+    if (run.status === "cancelled") {
+      $("error").textContent = run.error || "The run was cancelled.";
+      return;
+    }
     if (run.status === "failed") {
       $("error").textContent = run.error || "The run failed without a message.";
       render(run);

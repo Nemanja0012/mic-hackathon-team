@@ -33,6 +33,7 @@ def _mlm3():
 # WD step in um, per task, exactly as he acquired them. S2-a: 6 frames at 0.5 x the measured depth of field (5.57 um).
 # Detector brightness and contrast 46 for S2-a (default 50/50 clipped 10.6% of the pixels, 46/46 clips 1.2%).
 # The S2-a range was read off seed 3 (top of the balls +12 um): check it on other practice seeds before trusting it.
+S2_APERTURE_UM = 20.0      # the smallest aperture the task allows, and the largest depth of field among those
 PETAR_STACK = {
     "S2-a": {"top_um": 12.0, "bottom_um": -1.9332, "step_um": 2.7866, "brightness": 46.0, "contrast": 46.0},
     "S2-b": {"top_um": 8.0, "bottom_um": -2.0, "step_um": 1.0},
@@ -167,6 +168,11 @@ def setup_s2(s, detector="InLens", petar=False):
         for key, name in (("brightness", "AP_BRIGHTNESS"), ("contrast", "AP_CONTRAST")):
             if key in PETAR_STACK.get(s.task, {}):
                 s.twin.Set(name, PETAR_STACK[s.task][key])
+    # The session does not reset the aperture: on a shared twin it is whatever the last user left (60 um after an
+    # S3 run puts no pixel in focus, below 20 um scores 0). S2 is recorded with the 20 um aperture.
+    apertures = [float(a) for a in sem.CAL["apertures_um"]]
+    if abs(float(s.twin.Get("AP_APERTURESIZE", 0)[1]) * 1e6 - S2_APERTURE_UM) > 0.5:
+        s.twin.Set("DP_APERTURE", apertures.index(S2_APERTURE_UM))
     store = ["1024 * 768", "512 * 384", "2048 * 1536"][T["store"]]
     s.twin.Set("DP_IMAGE_STORE", store)
     s.twin.Set("AP_MAG", T["mag"])
