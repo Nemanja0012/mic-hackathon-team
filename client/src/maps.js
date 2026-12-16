@@ -106,8 +106,8 @@ export function attachPixelReadout(root, pixelUrl, opts = {}) {
     frame.append(img);
     let zoomed = false;                       // click toggles the zoom; moving the mouse then pans the zoomed view
 
-    let bar = null;                           // scale bar on the merged image only
-    if (opts.scale && img.alt === "all-in-focus image") {
+    let bar = null;                           // a scale bar on every image, inside the picture itself
+    if (opts.scale) {
       bar = document.createElement("div");
       bar.className = "scalebar";
       bar.innerHTML = '<span class="sb-label"></span><span class="sb-line"></span>';
@@ -116,7 +116,11 @@ export function attachPixelReadout(root, pixelUrl, opts = {}) {
     function updateBar() {
       if (!bar || !img.naturalWidth) return;
       const b = frame.getBoundingClientRect();
-      const cssPerPixel = Math.min(b.width / img.naturalWidth, b.height / img.naturalHeight) * (zoomed ? ZOOM : 1);
+      const fit = Math.min(b.width / img.naturalWidth, b.height / img.naturalHeight);   // object-fit: contain
+      const cssPerPixel = fit * (zoomed ? ZOOM : 1);
+      // keep the bar inside the picture, not in the empty margin when the picture does not fill the frame
+      bar.style.left = (b.width - img.naturalWidth * fit) / 2 + 8 + "px";
+      bar.style.bottom = (b.height - img.naturalHeight * fit) / 2 + 8 + "px";
       const { pixelNm, imageWidth } = opts.scale;
       const nmPerCss = (pixelNm * (imageWidth ? imageWidth / img.naturalWidth : 1)) / cssPerPixel;
       const nm = niceLength(nmPerCss * 90);   // aim for a bar about 90 screen pixels long

@@ -88,13 +88,13 @@ export function showBenchResults(app, runId) {
 
   function render(run) {
     const box = $("result");
-    const files = run.files || [];
+    const files = (run.files || []).map((f) => f.replace(/\\/g, "/"));   // a Windows server lists paths with backslashes
     $("info").innerHTML = summaryTable(run);                  // the score arrives with the finished run
     if (run.status !== "done") return null;
     if (run.task.startsWith("S2")) {
       const hasErr = files.includes("diagnostics/height_error.png");
       const lim = run.diagnostics && run.diagnostics.height_error_p99_um;
-      const extra = hasErr ? `<div class="box"><h2>${icons.alert} Height error (practice seeds)</h2><img src="${runFileUrl(runId, "diagnostics/height_error.png")}" alt="height error">${errorLegend(lim)}</div>` : "";
+      const extra = hasErr ? `<div class="box"><h2>${icons.alert} Height error (practice seeds)</h2><img class="pixmap" src="${runFileUrl(runId, "diagnostics/height_error.png")}" alt="height error">${errorLegend(lim)}</div>` : "";
       box.innerHTML = mapPanels({
         imageUrl: runFileUrl(runId, "result/image.png"),
         heightUrl: runFileUrl(runId, "result/height_preview.png") + "?colours=2",   // bump when the server's colours change
