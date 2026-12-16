@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   --bg: #f3f5f9;
   --panel: #ffffff;
   --ink: #1b2433;
@@ -123,7 +123,7 @@ img.pixmap { cursor: crosshair; }
 .swatches li { display: flex; align-items: center; gap: 0.4rem; }
 .swatch { width: 1.05rem; height: 1.05rem; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.25); flex: none; }
 
-.run-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.run-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .run-summary > div { min-width: 0; }
 main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 .box:has(.run-summary), .box:has(.run-summary) + #result .panels > .box { padding: .5rem 1rem; }
@@ -161,3 +161,8 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 
 .box.wide { grid-column: 1 / -1; }
 [hidden] { display: none !important; }   /* .mock and others set display, which would override the hidden attribute */
+
+/* The merged run summary: group headings inside one table */
+.runs-table.summary { min-width: min(100%, 22rem); }
+.runs-table.summary tr.group th { color: var(--accent); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; padding-top: 0.45rem; border-bottom: 1px solid var(--line); }
+.runs-table.summary td.hint { color: var(--muted); }
