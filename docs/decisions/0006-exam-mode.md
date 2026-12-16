@@ -22,11 +22,12 @@ proxy, which saves every frame. That is a good fast proxy, but not the exam.
 
 ## Decision
 
-1. **`solution.py` at the repo root is the hand-in.** It hands the session to the solver we submit
-   (`S2_SOLVER = "s2_subframe_fit"`, `S3_SOLVER = "s3_topview_baseline"`) with its default parameters, through a
-   small episode stand-in without the bench recorder. At the root because `evaluate.py` puts the solution's folder on
-   `sys.path`, so `acquisition/`, `reconstruction/` and `solvers/` import as they are.
-   `requirements.txt` pins the packages it imports; `requirements-full.txt` is the complete freeze of the team server.
+1. **The team's `solution.py` at the repo root is the hand-in** (added in PR #54/#55: S2 via `solvers/s2_bottom_up`,
+   S3 via `acquisition/run_s3.py`), with the team's pinned `requirements.txt`. Exam mode adds nothing to the
+   requirements: it runs the organisers' `evaluate.py` and their twin, which are installed as their README says.
+   This PR adds only the S2 aperture guard to `solution.py` (point 4 of the findings). At the root because
+   `evaluate.py` puts the solution's folder on `sys.path`, so `acquisition/`, `reconstruction/` and `solvers/` import
+   as they are.
 2. **`python -m bench.eval --mode exam` evaluates `solution.py` as the organisers do**, on our seed split:
    - every episode calls the organisers' own `run_seed` from their `evaluate.py` (session, guard, limit check,
      deliverables, scoring). The only change to their code path is the port: one SEM twin per worker, started and
@@ -40,8 +41,12 @@ proxy, which saves every frame. That is a good fast proxy, but not the exam.
      twin answers on its port;
    - output: the same run records and `summary.json` / `summary.md` as the proxy mode, so `--baseline` works across
      runs of the same mode.
-3. **Exam mode is the metric we report.** The proxy mode on the harness stays the fast tool for development and
-   sweeps. A change counts as an improvement when exam mode says so, paired, on val-fast.
+3. **The primary metric is exam mode on the twin**: `--seeds val-fast` (or `val`) for choosing between methods,
+   `--seeds test` for the final numbers in the summary and the paper. A change counts as an improvement when exam
+   mode says so, paired (`--baseline`), on val-fast.
+4. **The harness (proxy mode) is a debugging tool**: deterministic, with truth diagnostics (height error maps) and
+   the trace viewer, and fast for sweeps. Its numbers can differ a lot from the exam (S2 0.064 against 0.022 below).
+   **Any harness number in a report, a PR, the experiment log or a Slack post must be labelled as harness.**
 
 ## Acceptance (measured, S2-a)
 
@@ -65,8 +70,10 @@ S2-a, val seeds 800, 802, 806, `solution.py` with the current solver, GPU machin
 
 ## Baseline in exam mode (val-fast)
 
-`solution.py` (current solver `s2_subframe_fit`, with the 20 um aperture), seeds 800 to 809, 6 workers x 4
-threads on the GPU machine, batch wall time 1018 s, 40 episodes, none failed:
+Measured with the solver that was our default before PR #55, `s2_subframe_fit` (Petar's fixed stack and
+reconstruction), handed in through a `solution.py` of the same shape, with the 20 um aperture. **The new default
+(`s2_bottom_up`) needs its own exam baseline**; these numbers are the reference it should beat. Seeds 800 to 809,
+6 workers x 4 threads on the GPU machine, batch wall time 1018 s, 40 episodes, none failed:
 
 | Task | Exam (twin) | Harness (ADR 0005) | In focus, exam | Height RMS (nm), exam | Instrument time (s), exam | Wall per episode (s) |
 |---|---|---|---|---|---|---|
@@ -94,12 +101,14 @@ Per seed, S2-a on the twin: 0.155, 0.009, 0.019, 0.143, 0.008, 0.065, 0.005, 0.1
 
 - **The twin does not start at the 20 um aperture.** In our runs it started at 7 um, and S2 scores 0 below 20 um.
   The harness starts at 20 um, and none of our solvers set the aperture, so every S2 result of the current solver
-  would have scored 0 in the final evaluation. `solution.py` now enforces the rule in code, not by convention:
-  before the solver it puts the 20 um aperture in if the current one is smaller; during the solve `session.twin`
-  refuses any `DP_APERTURE` / `AP_APERTURESIZE` setting below 20 um before it reaches the microscope; after the solve
-  it checks the aperture again and restores 20 um if needed. The proxy mode has the same rule since Nemanja's twin
-  backend in main (an S2 run cannot use or end on an aperture below 20 um). S3 is not affected (its solver uses 60 um
-  on purpose). A real episode with the guard (S2-a seed 800) scored 0.1560, as without it.
+  would have scored 0 in the final evaluation. In the team's `solution.py`, `s2_bottom_up` sets 20 um on its tin-ball
+  path (S2-a, S2-b), but its paper path (S2-c, S2-d) calls `acquisition/run_s2.run`, which does not: paper would
+  have scored 0. `solve_s2` now enforces the rule in code for every solver, not by convention: before the solver it
+  puts the 20 um aperture in if the current one is smaller; during the solve `session.twin` refuses any
+  `DP_APERTURE` / `AP_APERTURESIZE` setting below 20 um before it reaches the microscope; after the solve it checks
+  the aperture again and restores 20 um if needed. The proxy mode has the same rule since Nemanja's twin backend in
+  main (an S2 run cannot use or end on an aperture below 20 um). S3 is not affected (it uses 60 um on purpose).
+  With the guard, S2-a seed 800 scored 0.1560 with `s2_subframe_fit`, as without it, and 0.1814 with the team's `s2_bottom_up` (34 frames, 59.5 s of instrument time).
 - **The twin's starting focus is off by N(0, 4 um) per seed** (`mlm3.sem.api.Session`, as the harness's hidden
   offset). Anything that assumes the starting WD is the stub surface (fixed stack ranges, a known substrate height)
   carries that error.
@@ -117,8 +126,9 @@ Per seed, S2-a on the twin: 0.155, 0.009, 0.019, 0.143, 0.008, 0.065, 0.005, 0.1
 
 ## Consequences
 
-- To try a new method on the exam: make it a solver, point `S2_SOLVER` (or `S3_SOLVER`) at it, run
-  `python -m bench.eval --mode exam --baseline <earlier exam run>`.
+- To try a new method on the exam: make it a solver, point `solve_s2` (or `solve_s3`) in `solution.py` at it, run
+  `python -m bench.eval --mode exam --baseline <earlier exam run>`. Each run record names the solver the hand-in
+  used (`hand_in_solver`, read from the `_solver("...")` call in `solution.py`).
 - The organisers' check itself: `python $MLM3/sem_3d_surface/evaluate.py --solution solution.py --task S2-a --seeds
   800 802` with a twin on port 8300.
 - MLM3_Challenges must be at a commit with `sem_3d_surface/evaluate.py` (0a7f657 or later). EDMORE stays at v0.4.2.
