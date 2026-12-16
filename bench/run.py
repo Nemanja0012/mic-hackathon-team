@@ -109,6 +109,9 @@ def write_run(run_dir: Path, info: dict) -> None:
 
 
 def git_commit() -> str | None:
+    """Short commit of the repo (+ "-dirty"), or $BENCH_GIT_COMMIT for a copy without .git (the remote machines)."""
+    if os.environ.get("BENCH_GIT_COMMIT"):
+        return os.environ["BENCH_GIT_COMMIT"]
     try:
         sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True,
                              timeout=5).stdout.strip()
