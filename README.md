@@ -110,9 +110,18 @@ Each seed runs in its own process. The deliverables and `<task>_results.json` go
 - **Laptop:** Intel Core i3-1215U (8 threads), 15 GB RAM, no GPU. All S2 development and most S3 runs.
 - **Team server:** a cloud VM with 4 vCPUs (AMD EPYC 7713), 8 GB RAM, no GPU. It runs the SEM twins and our web app.
 
-No GPU is needed. On CPU, an S3 process needs more than 3.5 GB of RAM at its peak (RoMa with its DINOv2 backbone),
-so run one S3 seed at a time on an 8 GB machine. On a CUDA GPU, RoMa is faster, which lowers S3's instrument time and
-so raises its score.
+### What a seed needs
+
+| | Memory at peak (measured) | Notes |
+|---|---|---|
+| SEM twin (EDMORE) | over 3 GB on S2-d | a twin capped at 3 GB was killed while rendering S2-d's 2048 × 1536 frames |
+| Our S2 solution process | under 3 GB | |
+| Our S3 solution process | 3.5 to 5.5 GB | killed at a 3.5 GB cap, ran to the end with 5.5 GB (RoMa and its DINOv2 backbone) |
+
+**Please allow at least 6 GB for the twin and 6 GB for the solution, so 12 GB per seed. 16 GB RAM is
+comfortable.** No GPU is needed: everything was measured on CPU. With a CUDA GPU (we have not measured its memory use), RoMa
+runs on it and S3's instrument time drops, which raises the S3 score. Disk: about 1.5 GB for the RoMa and DINOv2
+weights in the torch cache.
 
 ## Timing per seed
 
@@ -124,7 +133,7 @@ The organizers' clock (`t` in the score) on the SEM twin, practice seeds, CPU on
 | S2-b | not measured separately (same solver as S2-a) | 0.52-0.68 (seeds 1, 4) |
 | S2-c | 109 s | 0.01 (seed 800) |
 | S2-d | not measured yet | not scored yet |
-| S3-a to S3-d | 5-9 min | 0.52-0.78 (seed 6) |
+| S3-a to S3-d | 5-10 min | 0.52-0.78 (seed 6); S3-a seed 3 through this `solution.py`: 0.71 (599 s) |
 
 Every measured seed stays far below the 1.5 h wall-clock limit. The first S3 run on a machine also downloads the
 weights (about 1.5 GB) before it starts.
