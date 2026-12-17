@@ -1,6 +1,6 @@
-﻿// Start screen for the bench (docs/decisions/0003, "Run mode"): pick a registered solver, a task, a seed and its
-// parameters, start a run on the harness, and see recent runs.
-import { listSolvers, listRuns, listJobs, startRun, TASKS_OF } from "./bench-api.js";
+﻿// Start screen for the bench (docs/decisions/0003, "Run mode"): pick a task and a seed, adjust the parameters, start
+// a run on the harness, and see recent runs. Each task runs only its preset's solver (presets.json): no choice here.
+import { listRuns, listJobs, startRun, semPresets } from "./bench-api.js";
 import { icons } from "./icons.js";
 import { labelOf } from "./units.js";
 import { when, took } from "./time.js";
@@ -34,23 +34,20 @@ export function showBenchStart(app) {
   app.innerHTML = `
     <div>
       <h2 class="page-title">${icons.play} Start a bench run</h2>
-      <p class="page-sub">Runs a registered solver on one task and seed, on the harness, and scores it
-        (docs/decisions/0003). Only registered solvers can be started, never arbitrary code.</p>
+      <p class="page-sub">Runs the task's own solver on one seed, on the harness, and scores it
+        (docs/decisions/0003). Each task has one fixed solver.</p>
     </div>
     <div class="grid-2">
       <div class="box">
         <h2>${icons.sliders} New run</h2>
         <div class="row">
-          <label class="field grow"><span class="name">Solver</span>
-            <select id="solver"><option>loading...</option></select></label>
-        </div>
-        <div class="row">
-          <label class="field grow"><span class="name">Task</span> <select id="task"></select></label>
+          <label class="field grow"><span class="name">Task</span> <select id="task"><option>loading...</option></select></label>
           <label class="field"><span class="name">Seed</span>
             <input type="number" id="seed" value="3" min="0" step="1" style="width:6rem"></label>
         </div>
         <h2 style="margin-top:1rem">${icons.sliders} Parameters</h2>
-        <div id="params" class="hint">pick a solver</div>
+        <p class="field"><span class="name">Solver (fixed for this task)</span> <b id="solver"></b></p>
+        <div id="params" class="hint">pick a task</div>
         <div class="row">
           <button id="start" class="btn primary" disabled>${icons.play} Start run</button>
           <span id="start-state" class="grow"></span>
@@ -71,42 +68,35 @@ export function showBenchStart(app) {
     </div>`;
 
   const $ = (id) => document.getElementById(id);
-  let solvers = [];
-  let current = null;
+  let presets = [];
+  let current = null;           // the picked task's preset: its solver and parameters
 
-  function fillTasks(solver) {
-    const tasks = (solver.tasks || []).flatMap((t) => TASKS_OF[t] || [t]);
-    $("task").innerHTML = tasks.map((t) => `<option value="${t}">${t}</option>`).join("") || "<option disabled>no task</option>";
-  }
-
-  function fillParams(solver) {
-    current = solver;
-    const entries = Object.entries(solver.params || {});
+  function fillParams(preset) {
+    current = preset;
+    $("solver").textContent = preset.solver_label || preset.solver;
+    const entries = Object.entries(preset.params || {});
     $("params").innerHTML = entries.length
       ? `<table class="runs-table compact"><tr><th>Parameter</th><th>Value</th></tr>${entries.map(([k, v]) => fieldRow(k, v)).join("")}</table>`
       : '<p class="hint">this solver has no parameters</p>';
     $("start").disabled = false;
   }
 
-  function onSolverChange() {
-    const solver = solvers.find((s) => s.name === $("solver").value);
-    if (!solver) return;
-    fillTasks(solver);
-    fillParams(solver);
+  function onTaskChange() {
+    const preset = presets.find((p) => p.task === $("task").value);
+    if (preset) fillParams(preset);
   }
 
-  listSolvers().then((list) => {
-    solvers = list;
-    $("solver").innerHTML = list.length
-      ? list.map((s) => `<option value="${s.name}">${s.name}</option>`).join("")
-      : "<option disabled>no solvers found under solvers/</option>";
-    if (list.length) onSolverChange();
+  Promise.all([semPresets("s2"), semPresets("s3")]).then(([s2, s3]) => {
+    presets = [...s2, ...s3];
+    $("task").innerHTML = presets.map((p) => `<option value="${p.task}">${p.task}</option>`).join("")
+      || "<option disabled>no task in presets.json</option>";
+    if (presets.length) onTaskChange();
   }).catch((e) => {
     $("params").textContent = "";
     $("start-error").textContent = e.message;
   });
 
-  $("solver").onchange = onSolverChange;
+  $("task").onchange = onTaskChange;
 
   $("start").onclick = async () => {
     const params = readParams(current && current.params);
@@ -114,7 +104,7 @@ export function showBenchStart(app) {
     $("start-error").textContent = "";
     $("start-state").textContent = "Starting...";
     try {
-      const { run_id } = await startRun($("solver").value, $("task").value, Number($("seed").value) || 0, params);
+      const { run_id } = await startRun(current.solver, current.task, Number($("seed").value) || 0, params);
       location.hash = "#/run/" + run_id;
     } catch (e) {
       $("start-state").textContent = "Failed.";

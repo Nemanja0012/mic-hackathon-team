@@ -69,28 +69,34 @@ def test_busy_and_cancel(client, offline):
     assert client.post("/api/runs/nope/cancel").status_code == 404
 
 
-def test_algorithms_can_be_picked(client, offline):
-    from app.sem_api import _with_params, load_presets
+def test_each_task_runs_only_its_default(client, offline):
+    from app.sem_api import _with_params, load_presets, locked_solver
     s2 = {a["name"]: a for a in client.get("/api/sem/algorithms?stage=s2").json()["algorithms"]}
-    assert list(s2) == ["petar_notechnicalskill", "s2_cd_liza_diameterj", "s2_cd_multidetector_optimization", "s2_tin_fast", "silk_edges"]      # "offered"
-    assert s2["s2_tin_fast"]["default"] is True and s2["s2_cd_liza_diameterj"]["default"] is True and s2["petar_notechnicalskill"]["default"] is False
+    assert list(s2) == ["s2_cd_liza_diameterj", "s2_tin_fast"]                                     # "offered"
+    assert s2["s2_tin_fast"]["label"] == "S2 Team Balls" and s2["s2_cd_liza_diameterj"]["label"] == "S2 Silk Paper"
+    assert all(a["default"] for a in s2.values())
     presets = load_presets()["s2"]
     assert [presets[t]["solver"] for t in ("S2-a", "S2-b", "S2-c", "S2-d")] == ["s2_tin_fast"] * 2 + ["s2_cd_liza_diameterj"] * 2
-    assert s2["petar_notechnicalskill"]["summary"] and "step_um" in s2["petar_notechnicalskill"]["params"]
-    s3 = {a["name"] for a in client.get("/api/sem/algorithms?stage=s3").json()["algorithms"]}
-    assert s3 == {"s3_tilt_series", "s3_topview_baseline", "s3_unified", "s3a_fused_roma_best", "s3b_fused_roma_best", "s3c_best", "s3d_best"}
+    s3 = {a["name"]: a for a in client.get("/api/sem/algorithms?stage=s3").json()["algorithms"]}
+    assert list(s3) == ["s3_unified"] and s3["s3_unified"]["label"] == "S3 3D"
     assert client.get("/api/sem/algorithms?stage=x").status_code == 400
-    # another algorithm on a preset: its own defaults, the preset's values only where it knows the name
+    # the preset's own algorithm, named or not; any other is refused
     p = load_presets()
-    full = _with_params("S3-b", p["s3"]["S3-b"], "s3_topview_baseline", {"n_frames": 5})
-    assert full["solver"] == "s3_topview_baseline" and full["default_solver"] == "s3_unified"
-    assert full["params"]["relief_um"] == 10.0 and full["params"]["n_frames"] == 5 and "views" not in full["params"]
-    with pytest.raises(ValueError, match="does not do task"):
-        _with_params("S2-a", p["s2"]["S2-a"], "s3_tilt_series")
-    with pytest.raises(ValueError, match="unknown solver"):
-        _with_params("S2-a", p["s2"]["S2-a"], "nope")
+    full = _with_params("S3-b", p["s3"]["S3-b"])
+    assert full["solver"] == "s3_unified" and full["solver_label"] == "S3 3D"
+    assert _with_params("S3-b", p["s3"]["S3-b"], "s3_unified")["solver"] == "s3_unified"
+    for other in ("s3_topview_baseline", "s3_tilt_series", "nope"):
+        with pytest.raises(ValueError, match="runs only s3_unified"):
+            _with_params("S3-b", p["s3"]["S3-b"], other)
+    with pytest.raises(ValueError, match="runs only s2_tin_fast"):
+        _with_params("S2-a", p["s2"]["S2-a"], "petar_notechnicalskill")
+    assert locked_solver("S2-c") == "s2_cd_liza_diameterj" and locked_solver("S2-c", "s2_cd_liza_diameterj")
+    with pytest.raises(ValueError, match="unknown task"):
+        locked_solver("S9-z")
     with pytest.raises(ValueError, match="unknown parameter"):
-        _with_params("S2-a", p["s2"]["S2-a"], "s2_stack_baseline", {"window_px": 3})
+        _with_params("S2-a", p["s2"]["S2-a"], None, {"window_px": 3})
+    r = client.post("/api/sem/acquire", json={"task": "S2-a", "seed": 3, "solver": "petar_notechnicalskill"})
+    assert r.status_code == 400 and "runs only s2_tin_fast" in r.json()["error"]
 
 
 def test_two_microscopes_run_side_by_side(client, offline, monkeypatch):

@@ -38,17 +38,31 @@ def load_presets() -> dict:
     return {k: v for k, v in json.loads(PRESETS_FILE.read_text(encoding="utf-8")).items() if k in STAGES}
 
 
+def locked_solver(task: str, asked: str | None = None) -> str:
+    """The one algorithm a task may run: the solver its preset names. Asking for any other is a ValueError, so no
+    start route (microscope or bench) can run anything but the defaults."""
+    preset = load_presets().get(task[:2].lower(), {}).get(task)
+    if preset is None:
+        raise ValueError("unknown task: %s" % task)
+    if asked and asked != preset["solver"]:
+        raise ValueError("task %s runs only %s, not %s" % (task, preset["solver"], asked))
+    return preset["solver"]
+
+
 def _with_params(task: str, preset: dict, solver_name: str | None = None, extra: dict | None = None) -> dict:
-    """The preset with every parameter the run will use: the defaults of the algorithm (the preset's own, or the
-    one the user picked), then the preset's values that this algorithm knows, then the user's values."""
+    """The preset with every parameter the run will use: the defaults of its algorithm, then the preset's values
+    that this algorithm knows, then the user's values. The algorithm is always the preset's own (locked_solver)."""
     registry, _, _ = runs_api._bench()
-    name = solver_name or preset["solver"]
+    if solver_name and solver_name != preset["solver"]:
+        raise ValueError("task %s runs only %s, not %s" % (task, preset["solver"], solver_name))
+    name = preset["solver"]
     solver = registry.load(name)
     if not registry.supports(solver, task):
         raise ValueError("algorithm %s does not do task %s (it does %s)" % (name, task, ", ".join(solver.tasks)))
     known = dict(getattr(solver, "params", {}) or {})
     overrides = {k: v for k, v in (preset.get("params") or {}).items() if k in known}
-    return {**preset, "task": task, "solver": name, "default_solver": preset["solver"], "overrides": overrides,
+    return {**preset, "task": task, "solver": name, "solver_label": getattr(solver, "label", name),
+            "default_solver": preset["solver"], "overrides": overrides,
             "params": registry.merge_params(solver, {**overrides, **(extra or {})})}
 
 
@@ -159,7 +173,7 @@ class AcquireRequest(BaseModel):
     task: str
     seed: int = Field(3, ge=0)
     params: dict = {}
-    solver: str | None = None        # the algorithm to run; None: the preset's own
+    solver: str | None = None        # only the preset's own is accepted; None means that one
 
 
 @router.post("/api/sem/acquire")
@@ -168,6 +182,10 @@ def acquire(req: AcquireRequest, request: Request):
     preset = load_presets().get(stage, {}).get(req.task)
     if preset is None:
         raise _err(400, "unknown preset: %s" % req.task)
+    try:
+        locked_solver(req.task, req.solver)     # refused before any microscope is asked
+    except ValueError as e:
+        raise _err(400, str(e))
     with _start_lock:                           # two starts at once must not get the same microscope
         return _start(req, request, preset, stage)
 

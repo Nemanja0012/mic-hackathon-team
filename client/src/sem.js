@@ -41,8 +41,8 @@ export function showSem(app, stage) {
       </div>
       <div class="box">
         <h2>${icons.flask} 3. Algorithm</h2>
-        <label class="field"><span class="name">Which script records and reconstructs</span>
-          <select id="sem-algo"></select></label>
+        <p class="field"><span class="name">Records and reconstructs (fixed for this task)</span>
+          <b id="sem-algo"></b></p>
         <p id="sem-algo-about" class="hint"></p>
         <h2 style="margin-top:1rem">${icons.sliders} 4. Parameters</h2>
         <div id="sem-fixed"></div>
@@ -144,19 +144,15 @@ export function showSem(app, stage) {
   function pickPreset(task) {
     preset = presets.find((p) => p.task === task) || null;
     if (!preset) { $("sem-fixed").innerHTML = ""; $("sem-params").textContent = "pick a preset"; refreshRun(); return; }
-    // The algorithm list: the preset's own first. Picking another keeps the preset's task and sample.
-    const does = (a) => (a.tasks || []).some((t) => preset.task === t || preset.task.startsWith(t + "-"));
-    const usable = algorithms.filter((a) => !a.error && does(a));
-    const keep = algo && usable.some((a) => a.name === algo.name) ? algo.name : preset.default_solver;
-    $("sem-algo").innerHTML = usable.map((a) => `<option value="${esc(a.name)}" ${a.name === keep ? "selected" : ""}>${esc(a.label || a.name)}${a.name === preset.default_solver ? " (preset default)" : ""}</option>`).join("");
-    $("sem-algo").onchange = () => showParams();
+    // Each task runs only its preset's algorithm: no choice here, and the server refuses any other.
     const broken = algorithms.filter((a) => a.error);
     if (broken.length) $("sem-run-error").textContent = "Not loadable: " + broken.map((a) => a.name + " (" + a.error + ")").join("; ");
     showParams();
   }
 
   function showParams() {
-    algo = algorithms.find((a) => a.name === $("sem-algo").value) || null;
+    algo = algorithms.find((a) => !a.error && a.name === preset.default_solver) || null;
+    $("sem-algo").textContent = algo ? algo.label || algo.name : preset.default_solver;
     if (!algo) { $("sem-algo-about").textContent = ""; $("sem-params").textContent = "No algorithm for this task yet."; preset && refreshRun(); $("sem-run").disabled = true; return; }
     $("sem-algo-about").textContent = algo.summary || "No description (add a README.md to solvers/" + algo.name + "/).";
     // this algorithm's defaults, then the preset's values for the parameters it knows
@@ -171,7 +167,7 @@ export function showSem(app, stage) {
          ["Scored views", "tilt 0 to 60°, all rotations"]];
     $("sem-fixed").innerHTML = `<table class="runs-table compact"><caption>${s2 ? "Fixed by the task" : "Task"}</caption>
       ${fixed.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>`;
-    const note = preset.proposed && algo.name === preset.default_solver ? `<p class="hint">The brief gives no kV, magnification or tilt angles for S3. These are our defaults: change them as needed. Views are tilt:rotation in degrees (tilt −4 to 70).</p>` : "";
+    const note = preset.proposed ? `<p class="hint">The brief gives no kV, magnification or tilt angles for S3. These are our defaults: change them as needed. Views are tilt:rotation in degrees (tilt −4 to 70).</p>` : "";
     $("sem-params").className = "";
     $("sem-params").innerHTML = `${note}<table class="runs-table compact"><caption>Editable (${esc(algo.label || algo.name)})</caption>
       ${Object.entries(params).map(([k, v]) => paramRow(k, v)).join("") || '<tr><td colspan="2" class="hint">This algorithm has no parameters.</td></tr>'}</table>`;

@@ -27,8 +27,8 @@ def make_run(root, task="S2-a", solver="s2_stack_baseline", seed=3, status="done
 
 def test_solvers(client, runs_env):
     names = {s["name"]: s for s in client.get("/api/solvers").json()["solvers"]}
-    assert names["s2_stack_baseline"]["params"] == {"step_factor": 1.0, "adaptive": False}
-    assert names["s3_topview_baseline"]["tasks"] == ["S3"]
+    assert set(names) == {"s2_tin_fast", "s2_cd_liza_diameterj", "s3_unified"}      # the preset defaults only
+    assert names["s3_unified"]["tasks"] == ["S3"]
 
 
 def test_list_get_files(client, runs_env):
@@ -51,8 +51,11 @@ def test_running_files_not_cached(client, runs_env):
 
 def test_start_validates(client, runs_env):
     assert client.post("/api/runs/start", json={"solver": "nope", "task": "S2-a"}).status_code == 400
-    assert client.post("/api/runs/start", json={"solver": "s2_stack_baseline", "task": "S3-a"}).status_code == 400
-    r = client.post("/api/runs/start", json={"solver": "s2_stack_baseline", "task": "S2-a", "params": {"x": 1}})
+    r = client.post("/api/runs/start", json={"solver": "s2_stack_baseline", "task": "S2-a"})
+    assert r.status_code == 400 and "runs only s2_tin_fast" in r.json()["error"]
+    assert client.post("/api/runs/start", json={"solver": "s2_tin_fast", "task": "S3-a"}).status_code == 400
+    assert client.post("/api/runs/start", json={"task": "S9-z"}).status_code == 400
+    r = client.post("/api/runs/start", json={"solver": "s2_tin_fast", "task": "S2-a", "params": {"x": 1}})
     assert r.status_code == 400
 
 
@@ -73,7 +76,7 @@ def now_iso():
 
 
 def test_secret_seed_is_refused_up_front(client, runs_env):
-    r = client.post("/api/runs/start", json={"solver": "s2_stack_baseline", "task": "S2-a", "seed": 1000})
+    r = client.post("/api/runs/start", json={"task": "S2-a", "seed": 1000})
     assert r.status_code == 400 and "practice seed" in r.json()["error"]
 
 
@@ -84,7 +87,7 @@ def test_run_cap(client, runs_env, monkeypatch):
     monkeypatch.setattr(runs_api, "MAX_ACTIVE_RUNS", 2)
     make_run(runs_env, status="queued", created=now_iso(), stamp="20261215T100001Z")
     make_run(runs_env, status="running", created=now_iso(), stamp="20261215T100002Z")
-    r = client.post("/api/runs/start", json={"solver": "s2_stack_baseline", "task": "S2-a"})
+    r = client.post("/api/runs/start", json={"solver": "s2_tin_fast", "task": "S2-a"})
     assert r.status_code == 429 and "limit is 2" in r.json()["error"] and not pool.submitted
 
 
@@ -95,7 +98,7 @@ def test_stale_and_finished_runs_do_not_count(client, runs_env, monkeypatch):
     monkeypatch.setattr(runs_api, "MAX_ACTIVE_RUNS", 1)
     make_run(runs_env, status="running", created="2026-12-15T00:00:00+00:00", stamp="20261215T100001Z")  # old crash
     make_run(runs_env, status="done", created=now_iso(), stamp="20261215T100002Z")
-    r = client.post("/api/runs/start", json={"solver": "s2_stack_baseline", "task": "S2-a"})
+    r = client.post("/api/runs/start", json={"task": "S2-a"})
     assert r.status_code == 200 and len(pool.submitted) == 1
 
 

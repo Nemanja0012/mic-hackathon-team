@@ -148,7 +148,7 @@ def mark_failed_on_crash(run_dir: str):
 
 
 class StartRequest(BaseModel):
-    solver: str
+    solver: str | None = None        # only the task's preset solver is accepted; None means that one
     task: str
     seed: int = Field(3, ge=0)
     params: dict = {}
@@ -160,8 +160,11 @@ def _err(code, msg):
 
 @router.get("/api/solvers")
 def solvers():
+    """The solvers a run can use: the preset default of each task (presets.json), no others."""
+    from .sem_api import load_presets          # lazy: sem_api imports this module
     registry, _, _ = _bench()
-    return {"solvers": [registry.describe(n) for n in registry.names()]}
+    locked = {p["solver"] for stage in load_presets().values() for p in stage.values()}
+    return {"solvers": [registry.describe(n) for n in registry.names() if n in locked]}
 
 
 @router.post("/api/runs/start")
@@ -170,8 +173,9 @@ def start(req: StartRequest, request: Request):
     if active_runs() >= MAX_ACTIVE_RUNS:
         raise _err(429, "%d runs are already queued or running (the limit is %d). Wait for one to finish."
                    % (active_runs(), MAX_ACTIVE_RUNS))
+    from .sem_api import locked_solver
     try:
-        d = run.prepare_run(req.solver, req.task, req.seed, req.params)
+        d = run.prepare_run(locked_solver(req.task, req.solver), req.task, req.seed, req.params)
     except ValueError as e:
         raise _err(400, str(e))
     fut = bench_pool(request.app).submit(run_job, str(d))
