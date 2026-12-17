@@ -7,6 +7,7 @@ import { labelOf } from "./units.js";
 import { when } from "./time.js";
 import { mapPanels, attachPixelReadout, errorLegend, loadJson, pixelSizeOf } from "./maps.js";
 import { stackFrames, showFrames } from "./frames.js";
+import { qualityReport, setReport } from "./summary.js";
 
 const POLL_MS = 1000;
 const SCORE_KEYS = ["score", "in_focus_fraction", "height_rms_nm", "f_score", "precision", "recall", "tau_nm",
@@ -31,14 +32,10 @@ function summaryTable(run) {
   const params = Object.entries(run.params || {}).map(([k, v]) => [labelOf(k), fmt(v)]);
   const score = run.score ? SCORE_KEYS.filter((k) => run.score[k] !== undefined)
     .map((k) => [labelOf(k), `<b>${fmt(run.score[k])}</b>`]) : [];
-  const group = (title, rows) => rows.length
-    ? `<tr class="group"><th colspan="2">${title}</th></tr>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}`
-    : "";
-  return `<table class="runs-table compact summary"><caption>Quality report</caption>
-    <tr><th>Parameter</th><th>Value</th></tr>
-    ${group("Setup", setup)}${group("Solver parameters", params)}
-    ${score.length ? group("Score", score) : '<tr class="group"><th colspan="2">Score</th></tr><tr><td colspan="2" class="hint">no score yet</td></tr>'}
-  </table>`;
+  return qualityReport([
+    [{ title: "Setup", rows: setup }],
+    [{ title: "Solver parameters", rows: params }, { title: "Score", rows: score, empty: "no score yet" }],
+  ]);
 }
 
 export function showBenchResults(app, runId) {
@@ -99,7 +96,7 @@ export function showBenchResults(app, runId) {
     if (stopped) return;
     $("status").textContent = run.status;
     $("status").className = "status " + run.status;
-    $("info").innerHTML = summaryTable(run);
+    setReport($("info"), summaryTable(run));
     showProgress(run);
 
     if (run.status === "cancelled") {
@@ -121,7 +118,7 @@ export function showBenchResults(app, runId) {
   function render(run) {
     const box = $("result");
     const files = (run.files || []).map((f) => f.replace(/\\/g, "/"));   // a Windows server lists paths with backslashes
-    $("info").innerHTML = summaryTable(run);                  // the score arrives with the finished run
+    setReport($("info"), summaryTable(run));                  // the score arrives with the finished run
     if (run.status !== "done") return null;
     if (run.task.startsWith("S2")) {
       const hasErr = files.includes("diagnostics/height_error.png");

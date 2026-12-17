@@ -32,8 +32,9 @@ export function wdLegend(ranges) {
   const items = lv.map((l, i) => `<li class="${l.share === 0 ? "unused" : ""}"><span class="swatch" style="background:${l.color}"></span>
     <span class="sw-text"><b>${i + 1}</b> ${(l.mm * 1000).toFixed(1)}${UM}<br><small>${l.share == null ? "" : l.share === 0 ? "unused" : pct(l.share) + " of pixels"}</small></span></li>`).join("");
   const used = lv.filter((l) => l.share > 0).length;
-  return `<div class="legend"><p class="hint"><b>${lv.length}</b> frames recorded, <b>${used}</b> used by at least one pixel.</p><ul class="swatches">${items}</ul>
-    <p class="hint">Each colour is one frame: the working distance it was recorded at, as the instrument reports it. Listed from the shortest distance (highest points, red) to the longest (lowest points, blue). A frame no pixel picked has nothing in focus at its height: the stack reached above or below the surface there.</p></div>`;
+  // Closed to start so the first look at the results is not cluttered; the summary line still says how many frames.
+  return `<div class="legend"><details class="wd-legend"><summary><b>${lv.length}</b> frames recorded, <b>${used}</b> used by at least one pixel. Show the working distance of each frame</summary><ul class="swatches">${items}</ul>
+    <p class="hint">Each colour is one frame: the working distance it was recorded at, as the instrument reports it. Listed from the shortest distance (highest points, red) to the longest (lowest points, blue). A frame no pixel picked has nothing in focus at its height: the stack reached above or below the surface there.</p></details></div>`;
 }
 
 export function errorLegend(lim) {
@@ -107,7 +108,27 @@ export function attachPixelReadout(root, pixelUrl, opts = {}) {
       const h = v.height_um == null ? "no value" : v.height_um.toFixed(3) + UM;
       const w = v.focus_wd_mm == null ? "no value" : (v.focus_wd_mm * 1000).toFixed(2) + UM;
       out.textContent = `pixel x ${v.x}, y ${v.y}:  height ${h}   |   working distance ${w}`;
+      tip.innerHTML = `<b>x ${v.x}, y ${v.y}</b><br>working distance ${w}<br>height ${h}`;
+      tip.hidden = false;
+      placeTip();
     }).catch(() => {});
+  }
+
+  // A small label next to the cursor with the pixel's values, so nobody has to look up at the line above.
+  let tip = document.querySelector(".pixel-tip");   // one label for the whole page, reused by every result screen
+  if (!tip) {
+    tip = document.createElement("div");
+    tip.className = "pixel-tip";
+    document.body.append(tip);
+  }
+  tip.hidden = true;
+  let cursor = { x: 0, y: 0 };
+  function placeTip() {
+    const r = tip.getBoundingClientRect();
+    const left = cursor.x + 16 + r.width > innerWidth ? cursor.x - 16 - r.width : cursor.x + 16;
+    const top = cursor.y + 16 + r.height > innerHeight ? cursor.y - 16 - r.height : cursor.y + 16;
+    tip.style.left = Math.max(0, left) + "px";
+    tip.style.top = Math.max(0, top) + "px";
   }
 
   root.querySelectorAll("img.pixmap").forEach((img) => {
@@ -153,9 +174,12 @@ export function attachPixelReadout(root, pixelUrl, opts = {}) {
       timer = pending = null;
       request?.abort();
       out.textContent = hint;
+      tip.hidden = true;
     }
     function inspect(ev) {
       if (!img.naturalWidth) return;
+      cursor = { x: ev.clientX, y: ev.clientY };
+      if (!tip.hidden) placeTip();
       // Measure the unscaled viewport and account for object-fit: contain.
       const b = frame.getBoundingClientRect();
       const scale = Math.min(b.width / img.naturalWidth, b.height / img.naturalHeight);
