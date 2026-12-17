@@ -1,0 +1,22 @@
+{
+ "solution": "<path>",
+ "task": "S2-d",
+ "seeds": [
+  311
+ ],
+ "mean_score": 0.028961824229147403,
+ "results": [
+  {
+   "task": "S2-d",
+   "seed": 311,
+   "backend": "edmore",
+   "score": 0.028961824229147403,
+   "wall_s": 229.0562150478363,
+   "instrument_s": 103.19059695056188,
+   "in_focus_fraction": 0.9343414306640625,
+   "height_rms_nm": 2652.693700622717,
+   "time_s": 103.19059695056188,
+   "aperture_um": 20.0
+  }
+ ]
+}
