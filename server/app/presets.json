@@ -13,12 +13,12 @@
   },
   "s3": {
     "S3-a": {"label": "SiO2 spheres (some with Au cores), 2 um region", "sample": "spheres", "region_um": 2,
-             "tau_nm": 15, "solver": "s3_tilt_series", "proposed": true, "params": {"relief_um": 0.6}},
+             "tau_nm": 15, "solver": "s3_unified", "proposed": true, "params": {"relief_um": 0.6}},
     "S3-b": {"label": "MgO cubes 1 to 8 um, 25 um region", "sample": "cubes", "region_um": 25,
-             "tau_nm": 150, "solver": "s3_tilt_series", "proposed": true, "params": {"relief_um": 10.0}},
+             "tau_nm": 150, "solver": "s3_unified", "proposed": true, "params": {"relief_um": 10.0}},
     "S3-c": {"label": "Al2O3 fracture surface, 10 um region", "sample": "fracture", "region_um": 10,
-             "tau_nm": 80, "solver": "s3_tilt_series", "proposed": true, "params": {"relief_um": 6.0}},
+             "tau_nm": 80, "solver": "s3_unified", "proposed": true, "params": {"relief_um": 6.0}},
     "S3-d": {"label": "Pollen-like particles, 3 um region", "sample": "pollen", "region_um": 3,
-             "tau_nm": 20, "solver": "s3_tilt_series", "proposed": true, "params": {"relief_um": 1.2}}
+             "tau_nm": 20, "solver": "s3_unified", "proposed": true, "params": {"relief_um": 1.2}}
   }
 }

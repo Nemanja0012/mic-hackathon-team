@@ -83,7 +83,7 @@ def test_algorithms_can_be_picked(client, offline):
     # another algorithm on a preset: its own defaults, the preset's values only where it knows the name
     p = load_presets()
     full = _with_params("S3-b", p["s3"]["S3-b"], "s3_topview_baseline", {"n_frames": 5})
-    assert full["solver"] == "s3_topview_baseline" and full["default_solver"] == "s3_tilt_series"
+    assert full["solver"] == "s3_topview_baseline" and full["default_solver"] == "s3_unified"
     assert full["params"]["relief_um"] == 10.0 and full["params"]["n_frames"] == 5 and "views" not in full["params"]
     with pytest.raises(ValueError, match="does not do task"):
         _with_params("S2-a", p["s2"]["S2-a"], "s3_tilt_series")
@@ -130,3 +130,8 @@ def test_two_microscopes_run_side_by_side(client, offline, monkeypatch):
     # the run on a twin waits for that twin's lock, not for the other one
     import inspect
     assert ".bench.%d.lock" in inspect.getsource(runs_api.run_job)
+
+
+def test_s3_default_is_teodoras_unified():
+    from app.sem_api import load_presets
+    assert {t: p["solver"] for t, p in load_presets()["s3"].items()} == {t: "s3_unified" for t in ("S3-a", "S3-b", "S3-c", "S3-d")}
