@@ -42,7 +42,7 @@ def tilted_frames(session, wd):
 
 class SilkPaperMultidetector:
     name = 's2_cd_liza_diameterj'
-    label = 'Liza + DiameterJ/MorphoJ'
+    label = 'S2 Silk Paper'
     tasks = tuple(PROFILES)
     params = {}
 

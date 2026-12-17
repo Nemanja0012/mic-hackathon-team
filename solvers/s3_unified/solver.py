@@ -15,6 +15,7 @@ HERE = str(Path(__file__).resolve().parent)
 
 class S3Unified:
     name = "s3_unified"
+    label = "S3 3D"
     tasks = ("S3",)
     params = {
         "tilts": "0,10,20,30,40,50,60",     # tilt angles (deg), each at rotations 0, 90, 180, 270
