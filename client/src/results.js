@@ -5,6 +5,8 @@ import { getJob, fileUrl } from "./api.js";
 import { showViewer } from "./viewer.js";
 import { icons } from "./icons.js";
 import { mapPanels, attachPixelReadout } from "./maps.js";
+import { qualityReport, setReport } from "./summary.js";
+import { labelOf } from "./units.js";
 
 const POLL_MS = 700;
 
@@ -16,7 +18,7 @@ export function showResults(app, jobId) {
         <span class="grow">Job <code>${jobId}</code> <span class="status" id="status">checking...</span></span>
         <button id="new" class="btn">${icons.plus} New job</button>
       </div>
-      <p id="info" class="hint"></p>
+      <div id="info"></div>
       <p id="error" class="error"></p>
     </div>
     <div id="result"></div>`;
@@ -43,11 +45,18 @@ export function showResults(app, jobId) {
     $("status").textContent = job.status;
     $("status").className = "status " + job.status;
     $("mock").hidden = job.mock !== true;
-    $("info").textContent = [
-      job.kind ? job.kind.toUpperCase() : "",
-      job.detector ? "detector: " + job.detector : "",
-      job.params ? "params: " + JSON.stringify(job.params) : "",
-    ].filter(Boolean).join("  |  ");
+    const secs = (v) => (typeof v === "number" ? v.toFixed(1) : null);
+    const t = job.timings || {};
+    const setup = [
+      ["task", job.kind ? job.kind.toUpperCase() : null], ["detector", job.detector],
+      ["result", job.mock === true ? "mock (synthetic)" : job.status === "done" ? "real reconstruction" : null],
+      ["reconstruction time [s]", secs(t.reconstruct_s)], ["total time [s]", secs(t.total_s)],
+    ].filter(([, v]) => v !== null && v !== undefined && v !== "");
+    const params = Object.entries(job.params || {}).map(([k, v]) => [labelOf(k), Array.isArray(v) ? v.join(", ") : String(v)]);
+    setReport($("info"), qualityReport([
+      [{ title: "Setup", rows: setup }],
+      [{ title: "Solver parameters", rows: params }, { title: "Score", rows: [], empty: "no score for an uploaded frame set" }],
+    ]));
 
     if (job.status === "failed") {
       $("error").textContent = job.error || "The job failed without a message.";
