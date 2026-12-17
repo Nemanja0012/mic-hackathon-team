@@ -62,7 +62,7 @@ export function showBenchStart(app) {
       </div>
       <div class="box wide">
         <div class="row"><h2 class="grow">${icons.upload} Uploaded stacks</h2></div>
-        <p class="hint">Image series uploaded on the Upload page (or an example): merged image, height map and working distance map, without a score. Kept for 3 days.</p>
+        <p class="hint">Image series uploaded on the Upload page: merged image, height map and working distance map, without a score. Kept for 3 days.</p>
         <div id="jobs" class="hint">loading...</div>
       </div>
     </div>`;
