@@ -74,7 +74,9 @@ keeps it working. A re-run regenerates the nginx file, and a hand edit would be 
 | Uploads | up to 500 MB (`APP_UPLOAD_MB`). nginx is set 10 MB higher, so the app answers instead of nginx |
 
 Resources: 8 GB, shared with two twins (about 3 GB at rest, more when a big S3 frame renders). One S3 frame can take
-about 2 GB, so the web app's limit and worker count stay low. If it struggles, resize the VM.
+about 2 GB, so the web app's limit and worker count stay low. Each twin is squeezed from 3.5 GB and killed at 4.5 GB
+(`sem-twin@.service`; S2-d's 2048 x 1536 frames took a twin past the old 3 GB). The caps add up to more than 8 GB,
+so two twins and the web app at their peaks at once can still run the VM short: if it struggles, resize the VM.
 
 **Deploy or update**, from your computer. The repository is private, so the code is copied over ssh, not cloned. The
 server has no Node, so the client is built on your computer and only `client/dist` is sent:

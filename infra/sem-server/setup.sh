@@ -113,7 +113,9 @@ Environment=PYTHONUNBUFFERED=1
 ExecStart=/bin/bash -c "P=\$\$((8200+100*%i)); exec $BASE/.venv/bin/python -m sem_twin --host 127.0.0.1 --api-port \$\$P --page-port \$\$((P+10)) --no-workbench --no-browser"
 Restart=on-failure
 RestartSec=5
-MemoryMax=3G
+# S2-d's 2048 x 1536 frames take a twin past 3 GB: squeeze it from 3.5 GB, kill only at 4.5 GB.
+MemoryHigh=3584M
+MemoryMax=4608M
 
 [Install]
 WantedBy=multi-user.target
