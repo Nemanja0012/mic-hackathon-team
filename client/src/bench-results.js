@@ -1,12 +1,13 @@
-﻿// Result screen for one bench run (docs/decisions/0003, "Result mode"). State comes from the server
+// Result screen for one bench run (docs/decisions/0003, "Result mode"). State comes from the server
 // (GET /api/runs/{id}) and the URL, so any tab can show the same run. Returns a dispose function.
 import { getRun, runFileUrl, cancelRun } from "./bench-api.js";
-import { showViewer } from "./viewer.js";
+import { showS3Result } from "./s3result.js";
 import { icons } from "./icons.js";
 import { labelOf } from "./units.js";
 import { when } from "./time.js";
 import { mapPanels, attachPixelReadout, errorLegend, loadJson, pixelSizeOf } from "./maps.js";
 import { stackFrames, showFrames } from "./frames.js";
+import { buildReportPdf, groupsTable, downloadBytes } from "./report.js";
 
 const POLL_MS = 1000;
 const SCORE_KEYS = ["score", "in_focus_fraction", "height_rms_nm", "f_score", "precision", "recall", "tau_nm",
@@ -20,7 +21,8 @@ function fmt(v) {
 
 // One table for the whole run, in three groups: how it was run (setup), the solver's parameters, and the score.
 // Units go in square brackets: "height rms [nm]".
-function summaryTable(run) {
+// The rows of that table as plain text, in groups. The page table and the PDF report both use them.
+function summaryGroups(run) {
   const setup = [
     ["task", run.task], ["solver", run.solver], ["seed", run.seed],
     ["microscope", run.microscope ? run.microscope.label : run.backend], ["sample", run.sample],
@@ -30,16 +32,12 @@ function summaryTable(run) {
   ].filter(([, v]) => v !== null && v !== undefined && v !== "");
   const params = Object.entries(run.params || {}).map(([k, v]) => [labelOf(k), fmt(v)]);
   const score = run.score ? SCORE_KEYS.filter((k) => run.score[k] !== undefined)
-    .map((k) => [labelOf(k), `<b>${fmt(run.score[k])}</b>`]) : [];
-  const group = (title, rows) => rows.length
-    ? `<tr class="group"><th colspan="2">${title}</th></tr>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}`
-    : "";
-  return `<table class="runs-table compact summary"><caption>Quality report</caption>
-    <tr><th>Parameter</th><th>Value</th></tr>
-    ${group("Setup", setup)}${group("Solver parameters", params)}
-    ${score.length ? group("Score", score) : '<tr class="group"><th colspan="2">Score</th></tr><tr><td colspan="2" class="hint">no score yet</td></tr>'}
-  </table>`;
+    .map((k) => [labelOf(k), fmt(run.score[k])]) : [];
+  return [{ title: "Setup", rows: setup }, { title: "Solver parameters", rows: params }, { title: "Score", rows: score }]
+    .filter((g) => g.rows.length || g.title === "Score");
 }
+
+const summaryTable = (run) => groupsTable(summaryGroups(run));
 
 export function showBenchResults(app, runId) {
   app.innerHTML = `
@@ -47,8 +45,10 @@ export function showBenchResults(app, runId) {
       <div class="row">
         <span class="grow">Run <code>${runId}</code> <span class="status" id="status">checking...</span></span>
         <button id="cancel" class="btn" hidden>${icons.trash} Cancel</button>
+        <button id="report" class="btn" hidden title="A PDF with the quality report table and the four result maps">${icons.file} Quality report (PDF)</button>
         <button id="new" class="btn">${icons.plus} New run</button>
       </div>
+      <div id="export-state" class="hint" role="status" aria-live="polite"></div>
       <div id="progress" class="hint" role="status" hidden></div>
       <div class="run-summary"><div id="info"></div></div>
       <p id="error" class="error"></p>
@@ -62,6 +62,34 @@ export function showBenchResults(app, runId) {
   let shown = false;
 
   $("new").onclick = () => { location.hash = "#/run"; };
+
+  // The PDF report, made only when its button is clicked. `finished` is set once the run is done (see render below).
+  let finished = null;
+  let s3 = null;       // the S3 result panel (3D model and depth map), when this run is an S3 one
+  async function reportPdf() {
+    const { run, files } = finished;
+    const images = [];
+    if (run.task.startsWith("S2")) {
+      const meta = files.includes("meta.json") ? await loadJson(runFileUrl(runId, "meta.json")) : null;
+      const scale = pixelSizeOf(meta);
+      images.push({ title: "Merged image", url: runFileUrl(runId, "result/image.png"), scale },
+        { title: "Height map", url: runFileUrl(runId, "result/height_preview.png") + "?colours=2", scale },
+        { title: "Working distance map", url: `/api/runs/${encodeURIComponent(runId)}/wd_preview.png?colours=2`, scale });
+      if (files.includes("diagnostics/height_error.png"))
+        images.push({ title: "Height error (practice seeds)", url: runFileUrl(runId, "diagnostics/height_error.png"), scale });
+    } else if (s3) {
+      const d = await s3.depth.catch(() => null);
+      if (d) images.push({ title: "Depth map (top view, colour = height [um])", url: d.dataUrl });
+    }
+    return buildReportPdf({ title: "Quality report", runId, groups: summaryGroups(run), images });
+  }
+  $("report").onclick = async () => {
+    const btn = $("report"), note = $("export-state");
+    btn.disabled = true; note.textContent = "Making the PDF…";
+    try { downloadBytes(await reportPdf(), runId + "_quality_report.pdf"); note.textContent = "Quality report saved to your downloads folder."; }
+    catch (e) { note.textContent = "Could not make the report: " + e.message; }
+    btn.disabled = false;
+  };
   $("cancel").onclick = async () => {
     $("cancel").disabled = true;
     try { await cancelRun(runId); } catch (e) { $("error").textContent = e.message; }
@@ -123,6 +151,8 @@ export function showBenchResults(app, runId) {
     const files = (run.files || []).map((f) => f.replace(/\\/g, "/"));   // a Windows server lists paths with backslashes
     $("info").innerHTML = summaryTable(run);                  // the score arrives with the finished run
     if (run.status !== "done") return null;
+    finished = { run, files };
+    $("report").hidden = false;
     if (run.task.startsWith("S2")) {
       const hasErr = files.includes("diagnostics/height_error.png");
       const lim = run.diagnostics && run.diagnostics.height_error_p99_um;
@@ -150,7 +180,8 @@ export function showBenchResults(app, runId) {
       return () => { if (stopFrames) stopFrames(); };
     }
     box.innerHTML = `<div id="viewer-box"></div>`;
-    return showViewer($("viewer-box"), (name) => runFileUrl(runId, name), files);
+    s3 = showS3Result($("viewer-box"), (name) => runFileUrl(runId, name), files, runId);   // 3D model and depth map
+    return s3.dispose;
   }
 
   poll();

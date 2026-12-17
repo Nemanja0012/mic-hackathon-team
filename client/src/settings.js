@@ -2,6 +2,7 @@ import { getParams, createJob } from "./api.js";
 import { pending } from "./state.js";
 import { icons } from "./icons.js";
 import { inspectStack } from "./inspect-stack.js";
+import { buildSubset } from "./subset.js";
 import "./settings.css";
 
 const help = {
@@ -96,18 +97,27 @@ function preview(root, data, s2, signal) {
   slider.max = n;
   let current = 0, timer;
   const dots = [];
+  // The chart under the frame preview: one dot per frame along the working distance (S2) or the tilt angle (S3).
+  const addDot = (i, at, title) => {
+    const dot = document.createElement("button");
+    dot.type = "button";
+    dot.style.left = at + "%";
+    dot.title = title;
+    dot.setAttribute("aria-label", title);
+    dot.onclick = () => { stop(); show(i); };
+    dots.push(dot);
+    $("wd-line").append(dot);
+  };
   if (s2) {
     $("wd-stats").textContent = "Min " + wd(low) + "   ·   Max " + wd(high) + "   ·   Step " + step;
-    wds.forEach((value,i) => {
-      const dot = document.createElement("button");
-      dot.type = "button";
-      dot.style.left = (high > low ? (value-low)/(high-low)*100 : 50) + "%";
-      dot.title = "Frame " + (i+1) + " · " + wd(value);
-      dot.setAttribute("aria-label", dot.title);
-      dot.onclick = () => { stop(); show(i); };
-      dots.push(dot);
-      $("wd-line").append(dot);
-    });
+    wds.forEach((value,i) => addDot(i, high > low ? (value-low)/(high-low)*100 : 50, "Frame " + (i+1) + " · " + wd(value)));
+  } else {
+    const tilts = meta.frames.map(f => Number(f.tilt_deg) || 0);
+    const tMin = Math.min(...tilts), tMax = Math.max(...tilts);
+    const views = new Set(meta.frames.map(f => f.tilt_deg + "/" + f.rot_deg)).size;
+    $("wd-stats").textContent = "Min " + tMin + "°   ·   Max " + tMax + "°   ·   Views " + views;
+    tilts.forEach((value,i) => addDot(i, tMax > tMin ? (value-tMin)/(tMax-tMin)*100 : 50,
+      "Frame " + (i+1) + " · tilt " + value + "° · rotation " + (meta.frames[i].rot_deg ?? "—") + "°"));
   }
   function show(i) {
     current = (i+n)%n;
@@ -146,7 +156,9 @@ function preview(root, data, s2, signal) {
 }
 
 export function showSettings(app) {
-  const {kind,file} = pending;
+  const {kind} = pending;
+  // The zip with the switched-off frames left out (made on the upload step), or the zip as chosen.
+  let file = pending.sendFile || pending.file;
   if (!file) { location.hash = "#/"; return; }
   const s2 = kind === "s2";
   const controller = new AbortController();
@@ -174,9 +186,9 @@ export function showSettings(app) {
           <button class="btn" type="reset" id="reset">${icons.reset} Reset to defaults</button>
         </section>
       </div>
-      <section class="box wd-chart" ${s2 ? "" : "hidden"}>
-        <div><h2>${icons.height} Working distance</h2><span id="wd-stats"></span></div>
-        <div id="wd-line" aria-label="Working distances in millimetres"></div>
+      <section class="box wd-chart">
+        <div><h2>${icons.height} ${s2 ? "Working distance" : "Tilt angles"}</h2><span id="wd-stats"></span></div>
+        <div id="wd-line" aria-label="${s2 ? "Working distances in millimetres" : "Tilt angles in degrees, one dot per frame"}"></div>
       </section>
       <div class="checks">✓ Metadata &nbsp; ✓ All frames &nbsp; ✓ Dimensions &nbsp; ${s2 ? "✓ Working distances" : "✓ Tilt series"} &nbsp; ✓ Task match</div>
       <div class="outputs"><b>Outputs</b> ${s2 ? "Merged image (PNG) · Height (µm) and working distance (mm) maps · Numerical downloads (NPY)" : "3D model and preview (PLY), built from the focus stack of the view nearest to zero tilt"}</div>
@@ -188,12 +200,20 @@ export function showSettings(app) {
   </form>`;
   const form = app.querySelector("form");
   const $ = id => form.querySelector("#"+id);
-  $("set-name").textContent = file.name + " · " + (file.size/1048576).toFixed(1) + " MB";
+  const showName = () => {
+    const left = pending.sendFile ? pending.excluded.size + pending.dropMissing : 0;
+    $("set-name").textContent = file.name + " · " + (file.size/1048576).toFixed(1) + " MB" + (left ? " · " + left + " frame" + (left === 1 ? "" : "s") + " left out" : "");
+  };
+  showName();
   $("back").onclick = () => { location.hash = "#/"; };
   const check = $("check-state");
-  Promise.all([getParams(kind), inspectStack(file, kind, signal, (i,n) => {
+  // Frames were switched off after the last "Next" (or the top-bar link was used): make the trimmed zip now.
+  const prepare = (pending.excluded.size || pending.dropMissing) && !pending.sendFile
+    ? (check.textContent = "Leaving out the unticked frames…", buildSubset(pending.file, pending.excluded, pending.dropMissing > 0).then(f => { pending.sendFile = file = f; showName(); }))
+    : Promise.resolve();
+  prepare.then(() => Promise.all([getParams(kind), inspectStack(file, kind, signal, (i,n) => {
     check.textContent = "Checking frame "+i+" / "+n;
-  })]).then(([schema, data]) => {
+  })])).then(([schema, data]) => {
     if (signal.aborted) return;
     if (s2 && !schema.params.dog_sigma_px) throw Error("This server needs the updated S2 settings API.");
     preview(form, data, s2, signal);

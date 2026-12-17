@@ -250,3 +250,50 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 .lightbox .lb-prev { left: 0.8rem; top: 50%; transform: translateY(-50%); }
 .lightbox .lb-next { right: 0.8rem; top: 50%; transform: translateY(-50%); }
 .panels .col { display: flex; flex-direction: column; gap: 0.8rem; min-width: 0; }
+
+/* Switching single images on or off in the upload preview */
+.zip-thumb { position: relative; }
+.zip-pick { position: absolute; top: 0.3rem; left: 0.3rem; z-index: 1; display: grid; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 6px; background: var(--surface); border: 1px solid var(--field-line); cursor: pointer; box-shadow: 0 1px 3px var(--shadow-strong); }
+.zip-pick input { margin: 0; width: 1rem; height: 1rem; accent-color: var(--accent); cursor: pointer; }
+.zip-thumb.off img { opacity: 0.28; filter: grayscale(1); }
+.zip-thumb.off figcaption { text-decoration: line-through; }
+.zip-count { margin-left: auto; font-weight: 600; font-size: 0.88rem; }
+.zip-count.none { color: var(--bad); }
+.zip-head .btn.small { padding: 0.15rem 0.6rem; font-size: 0.8rem; }
+.lightbox .lb-use { position: absolute; top: 0.8rem; left: 50%; transform: translateX(-50%); width: auto; height: auto; padding: 0.45rem 1rem; border-radius: 999px; font-size: 0.9rem; line-height: 1.2; background: var(--accent); color: var(--accent-ink); }
+.lightbox .lb-use.off { background: rgba(255, 255, 255, 0.18); color: #fff; }
+
+/* S3 result: switch between the 3D model, the depth map, or both */
+.view-switch { display: inline-flex; gap: 0.3rem; margin-bottom: 0.8rem; padding: 0.25rem; background: var(--chip); border-radius: 999px; }
+.view-switch button { display: inline-flex; align-items: center; gap: 0.4rem; border: 0; background: transparent; color: var(--muted); padding: 0.35rem 0.9rem; border-radius: 999px; font: inherit; font-size: 0.9rem; cursor: pointer; }
+.view-switch button:hover { color: var(--ink); }
+.view-switch button.active { background: var(--panel); color: var(--accent); font-weight: 600; box-shadow: 0 1px 3px var(--shadow-strong); }
+.s3-views { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.s3-views.both { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 900px) { .s3-views.both { grid-template-columns: minmax(0, 1fr); } }
+.s3-views [hidden] { display: none; }
+.depth-box h2 { margin: 0; }
+.depth-img { display: block; width: 100%; max-height: 70vh; object-fit: contain; background: var(--chip); border-radius: 8px; }
+.depth-legend { display: flex; align-items: center; gap: 0.6rem; margin: 0.6rem 0 0.2rem; font-size: 0.85rem; color: var(--muted); }
+.depth-legend .bar { flex: 1; height: 0.8rem; border-radius: 4px; border: 1px solid var(--line); }
+
+/* Upload preview tied to meta.json: set details, check messages, per-image details */
+.zip-meta { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.2rem 0 0.5rem; }
+.zip-chip { font-size: 0.78rem; background: var(--chip); border-radius: 999px; padding: 0.15rem 0.6rem; color: var(--muted); }
+.zip-chip b { font-weight: 600; color: var(--ink); }
+.zip-chip i { font-style: normal; }
+.zip-check { margin-bottom: 0.6rem; display: grid; gap: 0.3rem; }
+.zip-note { font-size: 0.86rem; padding: 0.35rem 0.6rem; border-radius: 8px; border: 1px solid var(--line); }
+.zip-note.ok { background: var(--good-soft); border-color: transparent; color: var(--good); }
+.zip-note.warn { background: var(--warn-bg); border-color: var(--warn-line); }
+.zip-note.bad { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
+.zip-thumb figcaption { display: flex; flex-direction: column; gap: 0; white-space: normal; }
+.zip-thumb figcaption .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.zip-thumb figcaption small { font-size: 0.68rem; min-height: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zip-thumb.unlisted { border-style: dashed; }
+.zip-thumb.unlisted figcaption small { color: var(--warn-line); font-weight: 600; }
+.zip-thumb.bad-size { border-color: var(--bad); }
+.zip-thumb.bad-size figcaption small { color: var(--bad); font-weight: 600; }
+
+/* Button that drops metadata frames which have no image */
+.zip-drop { margin-top: 6px; }
