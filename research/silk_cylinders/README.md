@@ -16,9 +16,20 @@ Official `score_s2` (mlm3.sem.score) on the twin, val seeds 800 to 802, task S2-
 
 S2-c: 2.2 x our hand-in, 3.5 x the organisers' template, better on every seed.
 
-S2-d: so far one smoke run on a train seed (17): score 0.0114, in focus 0.53, height RMS 4.4 um, 16 s. For
-comparison the team's ADR 0005 val-fast baseline for S2-d was 0.003 (harness, other seeds, so not a fair
-comparison). The S2-d val comparison and the in-focus fix below were still running when this was written.
+Task S2-d, same seeds:
+
+| Solver | Seed 800 | Seed 801 | Seed 802 | Mean | In focus | Height RMS | Instrument time |
+|---|---|---|---|---|---|---|---|
+| Organisers' template | 0.0008 | 0.0008 | 0.0008 | **0.0008** | 0.23 to 0.25 | 24.7 to 25.9 um | 72 to 73 s |
+| Our hand-in (`solution.py`) | 0.0016 | 0.0027 | 0.0023 | **0.0022** | 0.30 to 0.42 | 12.8 to 15.4 um | 133 to 135 s |
+| **This work (`solution_silk.py`)** | 0.0019 | 0.0049 | 0.0118 | **0.0062** | 0.41 to 0.59 | 4.8 to 20.9 um | 16 to 17 s |
+
+S2-d: 2.8 x our hand-in and 7.4 x the organisers' template, better on every seed, but unstable (seed 800 RMS 20.9
+um). Cause, found on train seeds: under-segmentation. At S2-d a few rim-bounded regions cover 25 to 40 % of the field
+and span several fibres (height spread 10 to 17 um inside one region), and each region gets one height.
+
+For comparison, from Slack (Petar, 16 to 17 Dec, not re-run here, other seeds 9/10, learned U-Net correction on
+InLens + aBSD + focus map): S2-c 0.0202 / 0.0212, S2-d 0.0094 to 0.0120.
 
 ## The idea
 
@@ -88,12 +99,23 @@ Offline numbers are height RMS against truth on train seeds; the formula's heigh
 - **Scorer loophole, not used:** `score_s2` takes `nanmean` of the height error, so NaN heights are skipped. We do
   not use it; worth telling the organisers.
 
-## In progress when this branch was pushed
+## Tried after the first push (17 Dec, morning)
 
-- S2-d A/B on train seed 17: lower probe current (1 nA), plus auto stigmation, plus wider image frame spacing.
-  Offline, a DOF of +-5.4 um lifts the S2-d in-focus ceiling from 0.45 to 0.78 to 0.69 to 0.95.
-- S2-d val comparison (organisers / team / this work), seeds 800 to 802.
-- Then: route S2-c and S2-d in the team's `solution.py` to this solver (needs Nemanja's approval).
+| What | Where | Result | Verdict |
+|---|---|---|---|
+| S2-d lower probe current 1 nA (`AP_IPROBE`) for the image frames | twin, train seed 17 | 0.0017 (base 0.0114), RMS 27 um | bad: darker, noisier frames break the segmentation |
+| Same + `CMD_AUTO_STIG` | twin, train seed 17 | 0.0017, +25 s | bad |
+| Same + image frames every 9 um | twin, train seed 17 | 0.0011 | bad |
+| One shared tape height from focus (dark regions by Otsu) | S2-c 5 train seeds | 7.08 -> 7.28 um | worse: tape focus is biased +8 to +15 um (textureless, picks up fibre blur) |
+| Tape height = lowest fibres minus a gap (leave-one-out) | S2-c 5 train seeds | 7.08 -> 7.23 um | no gain |
+| Split regions by a grid (96 to 512 px tiles) | S2-c, S2-d train | S2-d 8.82 -> 7.59 um at 256 px (one seed better, one worse); S2-c worse at every size | not used: small pieces have weak focus |
+
+## Next
+
+- S2-d: split only regions whose focus curve is broad or has two peaks; better rims at S2-d.
+- S2-c: place the cliff on the rim band edge (84 % of the error is on rims).
+- Route S2-c and S2-d in the team's `solution.py` to this solver, or compare with Petar's net on the same seeds
+  (needs Nemanja's decision).
 
 ## Files
 

@@ -53,11 +53,77 @@ def rim_to_upper(lab, level, r=6):
     return out
 
 
-def reconstruct(stack, hs, seg_img, pct=85.0, r=6, s1=1.0, s2=2.5, min_px=400):
+def tape_regions(seg, lab, n, min_px=2000, min_gap=8.0):
+    """Regions of the mounting tape (the pores' floor): the dark cluster of region brightness, by a two-cluster split
+    (Otsu, weighted by region size) over regions of at least min_px pixels. Returns a boolean per region, or all
+    False when the two clusters are less than min_gap grey levels apart."""
+    idx = np.arange(1, n + 1)
+    cnt = np.bincount(lab.ravel(), minlength=n + 1)[1:].astype(float)
+    m = ndi.mean(seg, lab, idx)
+    big = cnt >= min_px
+    if big.sum() < 4:
+        return np.zeros(n, bool)
+    v, w = m[big], cnt[big]
+    best, thr = -1, None
+    for t in np.unique(v)[:-1]:
+        a, b = v <= t, v > t
+        wa, wb = w[a].sum(), w[b].sum()
+        if wa == 0 or wb == 0:
+            continue
+        ma, mb = (v[a] * w[a]).sum() / wa, (v[b] * w[b]).sum() / wb
+        between = wa * wb * (ma - mb) ** 2
+        if between > best:
+            best, thr, gap = between, t, mb - ma
+    if thr is None or gap < min_gap:
+        return np.zeros(n, bool)
+    return big & (m <= thr)
+
+
+def split_tiles(lab, n, tile, min_px):
+    """Cut every region by a square grid of side `tile` px, so that a region spanning several fibres gets several
+    heights. Pieces under min_px join the largest piece of the same region (or keep the whole region if none is
+    big enough). Returns new labels 1..m (0 stays 0)."""
+    H, W = lab.shape
+    ty = (np.arange(H) // tile)[:, None]; tx = (np.arange(W) // tile)[None, :]
+    nt = (W + tile - 1) // tile
+    key = np.where(lab > 0, lab.astype(np.int64) * 100000 + ty * nt + tx, 0)
+    u, inv = np.unique(key.ravel(), return_inverse=True)
+    cnt = np.bincount(inv)
+    reg = u // 100000
+    keep = (cnt >= min_px) & (u > 0)
+    # per region: the biggest piece is the fallback for the small ones
+    target = np.arange(len(u))
+    for r in np.unique(reg[u > 0]):
+        ids = np.where(reg == r)[0]
+        big = ids[keep[ids]]
+        dest = big[np.argmax(cnt[big])] if len(big) else ids[np.argmax(cnt[ids])]
+        small = ids[~keep[ids]] if len(big) else ids
+        target[small] = dest
+    new_ids = np.zeros(len(u), np.int64)
+    roots = np.unique(target[u > 0])
+    new_ids[roots] = np.arange(1, len(roots) + 1)
+    out = new_ids[target][inv].reshape(H, W)
+    out[lab == 0] = 0
+    return out.astype(np.int32), len(roots)
+
+
+def reconstruct(stack, hs, seg, pct=85.0, r=6, s1=1.0, s2=2.5, min_px=400, tape=False, tile=0, min_tile_px=1500):
     """Height map (same units as hs: height above the reference WD, um) of the field."""
-    rim, _ = rims(seg_img, pct=pct)
+    rim, _ = rims(seg, pct=pct)
     lab, n = regions(rim, min_px=min_px)
+    if tile:
+        lab, n = split_tiles(lab, n, tile, min_tile_px)
     E = region_energy(stack, lab, n, s1, s2)
     level = peak_heights(E, hs)
+    info = dict(n_regions=n)
+    if tape:
+        is_tape = tape_regions(seg, lab, n)
+        if is_tape.any():
+            cnt = np.bincount(lab.ravel(), minlength=n + 1)[1:].astype(float)
+            # one floor: the focus curves of all tape regions, weighted by size, summed
+            curve = (E[:, is_tape] * cnt[is_tape]).sum(1) / cnt[is_tape].sum()
+            level[is_tape] = peak_heights(curve[:, None], hs)[0]
+            info["tape_regions"] = int(is_tape.sum())
     ext = rim_to_upper(lab, level, r)
-    return level[ext - 1].astype(np.float32), dict(n_regions=n, labels=ext)
+    info["labels"] = ext
+    return level[ext - 1].astype(np.float32), info
