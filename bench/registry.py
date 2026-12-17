@@ -5,11 +5,15 @@ import importlib.util
 import os
 import re
 import sys
+import threading
 from pathlib import Path
 
 from .env import REPO_ROOT, mlm3
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
+# One load at a time: a module is in sys.modules while it executes, so a second request during a slow first load
+# (the web app lists every solver at once after a restart) would get it without SOLVER yet.
+_LOAD_LOCK = threading.RLock()
 
 
 def solvers_dir() -> Path:
@@ -31,17 +35,18 @@ def load(name: str):
         sys.path.insert(0, str(REPO_ROOT))
     mlm3()                                      # solvers import mlm3.sem at the top
     mod_name = "bench_solver_%s" % name
-    if mod_name in sys.modules:
-        mod = sys.modules[mod_name]
-    else:
-        spec = importlib.util.spec_from_file_location(mod_name, solvers_dir() / name / "solver.py")
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[mod_name] = mod
-        try:
-            spec.loader.exec_module(mod)
-        except BaseException:
-            del sys.modules[mod_name]
-            raise
+    with _LOAD_LOCK:
+        if mod_name in sys.modules:
+            mod = sys.modules[mod_name]
+        else:
+            spec = importlib.util.spec_from_file_location(mod_name, solvers_dir() / name / "solver.py")
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[mod_name] = mod
+            try:
+                spec.loader.exec_module(mod)
+            except BaseException:
+                del sys.modules[mod_name]
+                raise
     solver = getattr(mod, "SOLVER", None)
     if solver is None:
         raise ValueError("solvers/%s/solver.py does not export SOLVER" % name)

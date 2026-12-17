@@ -151,14 +151,7 @@ export function showSem(app, stage) {
   }
 
   function showParams() {
-    algo = algorithms.find((a) => !a.error && a.name === preset.default_solver) || null;
-    $("sem-algo").textContent = algo ? algo.label || algo.name : preset.default_solver;
-    if (!algo) { $("sem-algo-about").textContent = ""; $("sem-params").textContent = "No algorithm for this task yet."; preset && refreshRun(); $("sem-run").disabled = true; return; }
-    $("sem-algo-about").textContent = algo.summary || "No description (add a README.md to solvers/" + algo.name + "/).";
-    // this algorithm's defaults, then the preset's values for the parameters it knows
-    const known = Object.keys(algo.params);
-    const params = { ...algo.params, ...Object.fromEntries(Object.entries(preset.overrides || {}).filter(([k]) => known.includes(k))) };
-    shownParams = params;
+    // the task's fixed values first, so they always match the picked preset, even when its algorithm cannot load
     const fixed = s2
       ? [["High tension", preset.kv + " kV"], ["Magnification", Number(preset.mag).toLocaleString("en-US") + "×"],
          ["Target resolution", preset.target_nm + " nm"], ["Relief", preset.relief_um + " µm"],
@@ -167,6 +160,14 @@ export function showSem(app, stage) {
          ["Scored views", "tilt 0 to 60°, all rotations"]];
     $("sem-fixed").innerHTML = `<table class="runs-table compact"><caption>${s2 ? "Fixed by the task" : "Task"}</caption>
       ${fixed.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>`;
+    algo = algorithms.find((a) => !a.error && a.name === preset.default_solver) || null;
+    $("sem-algo").textContent = algo ? algo.label || algo.name : preset.default_solver;
+    if (!algo) { $("sem-algo-about").textContent = ""; $("sem-params").textContent = "No algorithm for this task yet."; preset && refreshRun(); $("sem-run").disabled = true; return; }
+    $("sem-algo-about").textContent = algo.summary || "No description (add a README.md to solvers/" + algo.name + "/).";
+    // this algorithm's defaults, then the preset's values for the parameters it knows
+    const known = Object.keys(algo.params);
+    const params = { ...algo.params, ...Object.fromEntries(Object.entries(preset.overrides || {}).filter(([k]) => known.includes(k))) };
+    shownParams = params;
     const note = preset.proposed ? `<p class="hint">The brief gives no kV, magnification or tilt angles for S3. These are our defaults: change them as needed. Views are tilt:rotation in degrees (tilt −4 to 70).</p>` : "";
     $("sem-params").className = "";
     $("sem-params").innerHTML = `${note}<table class="runs-table compact"><caption>Editable (${esc(algo.label || algo.name)})</caption>
