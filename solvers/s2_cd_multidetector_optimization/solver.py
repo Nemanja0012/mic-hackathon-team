@@ -42,11 +42,13 @@ def tilted_frames(session, wd):
 
 class SilkPaperMultidetector:
     name = 's2_cd_multidetector_optimization'
-    label = 'S2 c and d multidetector optimization'
+    label = 'Liza multidetector with DiameterJ and MorphoJ'
     tasks = tuple(PROFILES)
     params = {}
 
     def solve(self, ep, params):
+        from solvers.s2_cd_multidetector_optimization import diameterj
+
         session, task = ep.session, ep.task
         twin = session.twin
         dof, relief, window = PROFILES[task]
@@ -104,6 +106,20 @@ class SilkPaperMultidetector:
             final, _ = tilt_stereo.stereo(final, lens, images, metadata, wd0-z[0]*.001, span)
             added, _, anchor = substrate_grow.expand_substrate(final, mask, frames, z, pitch)
             final = substrate_grow.apply_extension(final, added, anchor)
+        ep.progress('Refine the substrate from the InLens pore mask')
+        substrate_image, substrate_record = max(
+            (capture for key, capture in cache.items() if key[0] == 'InLens'),
+            key=lambda capture: capture[1]['wd_mm'],
+        )
+        final, added, anchor, fibres = diameterj.extend_substrate(final, height, substrate_image)
+        radius_um = .70 if use_tilt else .35
+        final, geodesic_added = diameterj.extend_connected_substrate(
+            final, substrate_image, fibres, added, anchor,
+            substrate_record['pixel_nm'] / 1000, radius_um,
+        )
+        ep.log('substrate_correction', wd_mm=substrate_record['wd_mm'],
+               diameterj_pixels=int(added.sum()), geodesic_pixels=geodesic_added,
+               geodesic_radius_um=radius_um, anchor_um=anchor)
         return {'image': image, 'focus_wd_mm': wd, 'height_um': final}
 
 
