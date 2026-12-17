@@ -36,7 +36,7 @@ class S2TinFast:
     name = "s2_tin_fast"
     label = "s2_tin_fast"
     tasks = ("S2-a", "S2-b")
-    params = {"scan_rate": 0, "scout_rate": 0, "survey": "S2-a", "estimate_stigmators": True, "focus_ds": 8, "survey_zoom": 0.0, "stig_rate": 0, "rate_b": 0}
+    params = {"scan_rate": 0, "scout_rate": 0, "survey": "S2-a", "estimate_stigmators": True, "focus_ds": 8, "survey_zoom": 0.0, "stig_rate": 3, "rate_b": 2}
 
     def __init__(self):
         self.last = None
