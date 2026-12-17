@@ -82,6 +82,26 @@ def solution_solvers(path) -> dict:
     return out
 
 
+def solution_solver_for_task(path, task) -> str:
+    """The solver the hand-in runs for one task: its module-level table (S2_SOLVERS = {"S2-a": "...", ...},
+    S3_SOLVER = "..."), read from the source without importing it, else solution_solvers for the task's family."""
+    try:
+        tree = ast.parse(Path(path).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError):
+        return "solution.py"
+    for n in tree.body:
+        if not (isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)):
+            continue
+        var = n.targets[0].id
+        if var == task[:2] + "_SOLVERS" and isinstance(n.value, ast.Dict):
+            for k, v in zip(n.value.keys, n.value.values):
+                if isinstance(k, ast.Constant) and k.value == task and isinstance(v, ast.Constant):
+                    return str(v.value)
+        if var == task[:2] + "_SOLVER" and isinstance(n.value, ast.Constant):
+            return str(n.value.value)
+    return solution_solvers(path).get(task[:2], "solution.py")
+
+
 def file_sha(path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
 
@@ -170,7 +190,7 @@ def prepare_exam_run(solution, task, seed, root: Path, allow_reserved=False, tim
     info = {"run_id": "%s_%s_%s_seed%d" % (st, task, LABEL, int(seed)), "solver": LABEL, "mode": "exam",
             "task": task, "seed": int(seed), "split": split_of(seed), "solution": str(solution),
             "solution_sha": file_sha(solution), "params": solution_solvers(solution),
-            "hand_in_solver": solution_solvers(solution).get(task[:2], "solution.py"), "backend": "edmore",
+            "hand_in_solver": solution_solver_for_task(solution, task), "backend": "edmore",
             "time_limit_s": float(time_limit_s), "git_commit": git_commit(), "status": "queued", "error": None,
             "created": now_iso(), "started": None, "finished": None, "instrument_time_s": None,
             "wall_time_s": None, "solve_wall_s": None, "n_frames": 0, "score": None, "files": []}

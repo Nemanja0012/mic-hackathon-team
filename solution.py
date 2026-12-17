@@ -1,19 +1,24 @@
-"""Hand-in entry point for challenge 3.23 (GeminiSEM 3-D surfaces). Classical image processing only: no learning,
-no weights, no language model.
+"""Hand-in entry point for challenge 3.23 (GeminiSEM 3-D surfaces). S2 is classical image processing
+(no learning, no weights); S3 uses a pretrained image matcher (RoMa); no language model.
 
     from solution import solve_s2, solve_s3
     out = solve_s2(session)            # {"image", "focus_wd_mm", "height_um"}, arrays of the task frame
     solve_s3(session, "model.ply")     # writes the 3-D model
 
 Both use only the session and its SmartSEM calls (session.twin Get / Set / Execute / Grab / stage moves).
-S2: solvers/s2_bottom_up (tin balls: substrate search, astigmatism correction, plane plus spheres; silk paper: focus
-stack with sub-frame peak fit). S3: acquisition/run_s3.py and reconstruction/s3.py.
+Each task runs one fixed solver, the same as the app (server/app/presets.json):
+- S2-a, S2-b: S2 Team Balls, solvers/s2_tin_fast (substrate from focus, balls as spheres from the aBSD sum);
+- S2-c, S2-d: S2 Silk Paper, solvers/s2_cd_liza_diameterj (multidetector stack, DiameterJ-style pore floor fill);
+- S3-a to S3-d: S3 3D, solvers/s3_unified (Teodora's tilt series: 28 views, RoMa matching, fused point cloud).
+S3 3D uses the pretrained RoMa and DINOv2 weights (downloaded on the first run, about 1.5 GB; not trained here) and
+needs torch, romatch and open3d: see requirements.txt and solvers/s3_unified/README.md.
 
 S2 aperture rule (S2 scores 0 below 20 um), enforced here for every solver: the 20 um aperture goes in before the
 solve if the current one is smaller (the twin starts at 7 um), session.twin refuses any setting below 20 um during
 the solve, and the aperture is checked and restored after it (docs/decisions/0006).
 """
 import importlib.util
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -99,8 +104,14 @@ def _ensure_min_aperture(twin):
     return um
 
 
+# The solver each task runs, as in the app (server/app/presets.json): S2 Team Balls, S2 Silk Paper, S3 3D.
+S2_SOLVERS = {"S2-a": "s2_tin_fast", "S2-b": "s2_tin_fast",
+              "S2-c": "s2_cd_liza_diameterj", "S2-d": "s2_cd_liza_diameterj"}
+S3_SOLVER = "s3_unified"
+
+
 def solve_s2(session) -> dict:
-    solver = _solver("s2_bottom_up")
+    solver = _solver(S2_SOLVERS[session.task])
     _ensure_min_aperture(session.twin)
     try:
         out = solver.solve(_Episode(_S2Session(session)), dict(solver.params))
@@ -110,6 +121,8 @@ def solve_s2(session) -> dict:
 
 
 def solve_s3(session, out_path):
-    from acquisition import run_s3
-    run_s3.run(session, out_path)
+    solver = _solver(S3_SOLVER)
+    out = solver.solve(_Episode(session), dict(solver.params))
+    if Path(out["model_path"]).resolve() != Path(out_path).resolve():
+        shutil.copyfile(out["model_path"], out_path)
     return out_path

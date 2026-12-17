@@ -13,6 +13,19 @@ from pathlib import Path
 HERE = str(Path(__file__).resolve().parent)
 
 
+def _her_solution():
+    """Her solution.py, loaded by its path under its own module name: the team's hand-in is also called solution.py
+    (the organisers' evaluator loads it as "solution"), so a plain `import solution` could pick up the wrong file."""
+    import importlib.util
+    name = "s3_unified_solution"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, str(Path(HERE) / "solution.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules[name]
+
+
 class S3Unified:
     name = "s3_unified"
     label = "S3 3D"
@@ -31,7 +44,7 @@ class S3Unified:
             progress("loading the RoMa matcher", planned_frames=4 * len(tilts))
         if HERE not in sys.path:
             sys.path.insert(0, HERE)                 # her modules import each other by plain name
-        import solution                              # loads torch and RoMa (first run: downloads the weights)
+        solution = _her_solution()                   # loads torch and RoMa (first run: downloads the weights)
         solution.TILTS = tilts
         solution.SCANRATE = int(params["scanrate"])
         path = ep.workdir / "model.ply"

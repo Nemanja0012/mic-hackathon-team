@@ -38,6 +38,25 @@ def test_run_record_names_the_hand_in_solver(solution, tmp_path):
     assert run.read_run(exam.prepare_exam_run(solution, "S2-c", 801, tmp_path))["hand_in_solver"] == "s2_bottom_up"
 
 
+def test_hand_in_solver_per_task_from_the_table(tmp_path):
+    p = tmp_path / "solution.py"
+    p.write_text('S2_SOLVERS = {"S2-a": "s2_tin_fast", "S2-c": "s2_cd_liza_diameterj"}\nS3_SOLVER = "s3_unified"\n'
+                 'def solve_s2(session):\n    return _solver(S2_SOLVERS[session.task])\n')
+    assert exam.solution_solver_for_task(p, "S2-a") == "s2_tin_fast"
+    assert exam.solution_solver_for_task(p, "S2-c") == "s2_cd_liza_diameterj"
+    assert exam.solution_solver_for_task(p, "S3-b") == "s3_unified"
+
+
+def test_the_team_hand_in_runs_the_app_presets():
+    """solution.py at the repository root runs the same solver per task as the app (server/app/presets.json)."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    presets = json.loads((root / "server" / "app" / "presets.json").read_text())
+    for fam in ("s2", "s3"):
+        for task, preset in presets[fam].items():
+            assert exam.solution_solver_for_task(root / "solution.py", task) == preset["solver"], task
+
+
 def test_prepare_exam_run(solution, tmp_path):
     d = exam.prepare_exam_run(solution, "S2-a", 800, tmp_path / "runs")
     info = run.read_run(d)
