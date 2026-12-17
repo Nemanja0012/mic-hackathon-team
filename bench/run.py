@@ -246,6 +246,21 @@ def _final_aperture_um(twin) -> float | None:
         return None
 
 
+TIME_SCALE_S = {"S1": 60.0, "S2": 600.0, "S3": 1800.0}      # mlm3.sem.score: score x 1 / (1 + t / scale)
+
+
+def _clock_at_submit(score: dict, t_submit: float, task: str) -> dict:
+    """Score at the time the solution returned, as the organisers' evaluate.py does (it stops the clock there).
+    An mlm3 without Session.stop_clock reads the clock later, after the bench has saved the result; undo that."""
+    t = float(score.get("time_s", t_submit))
+    if t <= t_submit + 1e-6:
+        return score
+    scale = TIME_SCALE_S[task[:2]]
+    out = dict(score, time_s=t_submit)
+    out["score"] = float(score["score"]) * (1 + t / scale) / (1 + t_submit / scale)
+    return out
+
+
 def execute_run(run_dir) -> dict:
     """Play the episode of a prepared run folder, score it and finish run.json. Never raises for a solver error:
     the run ends as failed with the error in run.json and the traceback in error.txt."""
@@ -284,7 +299,10 @@ def execute_run(run_dir) -> dict:
         with ep.guarded():
             sub = solver.solve(ep, dict(info["params"]))
         info["solve_wall_s"] = round(time.time() - t0, 3)
-        ep.log("submitted", instrument_time_s=s.clock_s)
+        t_submit = float(s.clock_s)             # the organisers' evaluation stops the clock when the solution returns
+        if hasattr(s, "stop_clock"):
+            s.stop_clock()
+        ep.log("submitted", instrument_time_s=t_submit)
         ep.recorder.check_cancel()              # cancelled during the last call: nothing goes on to the analysis
         ep.recorder.write_progress(step="scoring")
         if task.startswith("S2"):
@@ -309,6 +327,7 @@ def execute_run(run_dir) -> dict:
             model = run_dir / "result" / ("model" + path.suffix.lower())
             shutil.copyfile(path, model)
             score = score_s3(s, str(model))
+        score = _clock_at_submit(score, t_submit, task)
         info["score"] = {k: (float(v) if isinstance(v, (float, np.floating)) else v) for k, v in score.items()}
         info["instrument_time_s"] = round(float(score.get("time_s", s.clock_s)), 4)
         info["status"] = "done"

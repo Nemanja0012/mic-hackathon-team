@@ -72,12 +72,13 @@ def test_busy_and_cancel(client, offline):
 def test_algorithms_can_be_picked(client, offline):
     from app.sem_api import _with_params, load_presets
     s2 = {a["name"]: a for a in client.get("/api/sem/algorithms?stage=s2").json()["algorithms"]}
-    assert list(s2) == ["petar_notechnicalskill", "s2_cd_liza_diameterj", "s2_cd_multidetector_optimization", "silk_edges"] and s2["petar_notechnicalskill"]["default"] is True      # "offered"
+    assert list(s2) == ["petar_notechnicalskill", "s2_cd_liza_diameterj", "s2_cd_multidetector_optimization", "s2_tin_fast", "silk_edges"]      # "offered"
+    assert s2["s2_tin_fast"]["default"] is True and s2["s2_cd_liza_diameterj"]["default"] is True and s2["petar_notechnicalskill"]["default"] is False
     presets = load_presets()["s2"]
-    assert [presets[t]["solver"] for t in ("S2-a", "S2-b", "S2-c", "S2-d")] == ["petar_notechnicalskill"] * 2 + ["silk_edges", "s2_cd_multidetector_optimization"]
+    assert [presets[t]["solver"] for t in ("S2-a", "S2-b", "S2-c", "S2-d")] == ["s2_tin_fast"] * 2 + ["s2_cd_liza_diameterj"] * 2
     assert s2["petar_notechnicalskill"]["summary"] and "step_um" in s2["petar_notechnicalskill"]["params"]
     s3 = {a["name"] for a in client.get("/api/sem/algorithms?stage=s3").json()["algorithms"]}
-    assert s3 == {"s3_tilt_series", "s3_topview_baseline", "s3_unified"}
+    assert s3 == {"s3_tilt_series", "s3_topview_baseline", "s3_unified", "s3a_fused_roma_best", "s3b_fused_roma_best", "s3c_best", "s3d_best"}
     assert client.get("/api/sem/algorithms?stage=x").status_code == 400
     # another algorithm on a preset: its own defaults, the preset's values only where it knows the name
     p = load_presets()
