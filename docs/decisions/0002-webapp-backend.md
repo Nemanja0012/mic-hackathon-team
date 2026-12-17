@@ -15,7 +15,7 @@ few optional things on top (below). Nothing in `INTERFACES.md` is edited by this
 | `POST /api/jobs` accepts optional `params` (JSON string) | The sketches show a parameters box before reconstruction |
 | `POST /api/jobs` accepts optional `detector`: `il`, `se`, `both` | The sketches show a detector selector |
 | `GET /api/params/{kind}` | The client builds the parameters form from the server, so the two never drift apart |
-| Job status adds `mock`, `params`, `detector`, `kind`, `job_id`, `timings` | The client must label mock results on screen (see `agents/frontend.md`) |
+| Job status adds `mock`, `params`, `detector`, `kind`, `job_id`, `timings` | The client must label mock results on screen |
 | S3 result adds `model_lod.ply` | Fast first view in the 3D viewer, full model loads after |
 | `reconstruct(frames, meta, params=None)` | Today the parameters cannot reach the algorithm |
 

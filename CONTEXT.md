@@ -1,6 +1,6 @@
 # Project context
 
-Every agent reads this first. Keep it short and current. Owner: Nemanja.
+Team notes: the event, the challenge, the architecture and our conventions.
 
 ## Event
 
@@ -106,5 +106,4 @@ Summary and video: first-timers draft in the shared Drive, everyone checks.
 - Branches: `<name>/<short-topic>`.
 - Commits: small, imperative, one change each.
 - Units and formats: see `INTERFACES.md`.
-- Writing: see `docs/WRITING_STYLE.md`.
 - No secrets, tokens, personal data or large files in the repo.
