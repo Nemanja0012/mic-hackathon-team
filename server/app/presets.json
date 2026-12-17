@@ -1,6 +1,6 @@
 {
   "_about": "Acquisition presets of the Connect to GeminiSEM flow. One entry per challenge task. S2: kV, magnification and target resolution are fixed by the task (challenge brief; checked against mlm3.sem.score.S2_TASKS by the tests). S3: the brief gives no kV, magnification or tilt angles, so the params are our proposal and can be edited in the app. 'params' overrides the defaults of the solver named in 'solver'. 'offered' limits the app's algorithm list of a stage to the names in it; a stage without an entry lists every solver.",
-  "offered": {"s2": ["petar_notechnicalskill", "silk_edges", "s2_cd_multidetector_optimization"]},
+  "offered": {"s2": ["petar_notechnicalskill", "silk_edges", "s2_cd_multidetector_optimization", "s2_cd_liza_diameterj"]},
   "s2": {
     "S2-a": {"label": "Tin balls, 15 kV, 40 000x", "sample": "tin_balls", "kv": 15.0, "mag": 40000, "target_nm": 25,
              "relief_um": "6 to 9", "aperture_um": 20, "solver": "petar_notechnicalskill", "params": {}},
