@@ -27,6 +27,11 @@ SCANRATE = int(os.environ.get("S3_SCANRATE", "9"))
 import torch
 from PIL import Image
 from romatch import roma_outdoor
+try:                                              # RoMa's fast correlation is a compiled CUDA extension; without it
+    import local_corr                             # (CPU-only installs, the team server) use RoMa's plain-torch version
+    _CUSTOM_CORR = True
+except ImportError:
+    _CUSTOM_CORR = False
 import pipeline                                   # numpy / scipy / open3d / cv2 imports done here too
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 # full resolution on a GPU; on a CPU a lighter matcher (13 s instead of 32 s per pair, keeps up with the stage)
@@ -34,11 +39,21 @@ COARSE = int(os.environ.get("S3_COARSE", "420" if DEV == "cuda" else "280"))
 UPSCALE = float(os.environ.get("S3_UPSCALE", "1.0" if DEV == "cuda" else "0.5"))
 torch.set_num_threads(os.cpu_count())
 _H, _W = int(round(384 * UPSCALE / 8) * 8), int(round(512 * UPSCALE / 8) * 8)
-MODEL = roma_outdoor(device=DEV, coarse_res=COARSE, upsample_res=(_H, _W))
+MODEL = roma_outdoor(device=DEV, coarse_res=COARSE, upsample_res=(_H, _W), use_custom_corr=_CUSTOM_CORR)
 MODEL.sample_mode = "threshold"
 
 
+_MATCH_ERRORS = []                                # a failure in the matching thread, re-raised by solve_s3
+
+
 def _match_worker(out, jobs):
+    try:
+        _match_loop(out, jobs)
+    except BaseException as e:
+        _MATCH_ERRORS.append(e)
+
+
+def _match_loop(out, jobs):
     (out / "roma").mkdir(exist_ok=True)
     while True:
         job = jobs.get()
@@ -119,12 +134,15 @@ def solve_s3(session, out_path):
     work = Path(tempfile.mkdtemp(prefix="s3_"))
     t0 = time.time()
     jobs = queue.Queue()
+    _MATCH_ERRORS.clear()
     worker = threading.Thread(target=_match_worker, args=(work, jobs), daemon=True)
     worker.start()
     meta = acquire(session, work, jobs)
     print("acquired %d views, clock %.0f s, wall %.0f s" % (len(meta["frames"]), session.clock_s, time.time() - t0), flush=True)
     jobs.put(None)
     worker.join()
+    if _MATCH_ERRORS:
+        raise RuntimeError("RoMa matching failed: %r" % _MATCH_ERRORS[0]) from _MATCH_ERRORS[0]
     print("matched, clock %.0f s, wall %.0f s" % (session.clock_s, time.time() - t0), flush=True)
     M, log, _, _, _ = pipeline.reconstruct(work, maxdt=max(np.diff(TILTS)))
     _save_ply(str(out_path), M)
