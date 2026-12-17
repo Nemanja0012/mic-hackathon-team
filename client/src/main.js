@@ -10,6 +10,7 @@ import { showSettings } from "./settings.js";
 import { showBenchStart } from "./bench-start.js";
 import { showBenchResults } from "./bench-results.js";
 import { showSem } from "./sem.js";
+import { logoFull, NAME, TAGLINE } from "./brand.js";
 
 const app = document.getElementById("app");
 
@@ -28,7 +29,7 @@ function route() {
   // Step 2 can be opened only once a zip is chosen (the file lives in memory, not in the URL).
   document.getElementById("step-2").classList.toggle("disabled", !pending.file);
   if (bench) {
-    document.title = "SEM 3D surfaces: bench";
+    document.title = "SEMBLE: bench";
     if (run) dispose = showBenchResults(app, run[1]);
     else showBenchStart(app);
   } else if (sem) {
@@ -56,7 +57,7 @@ async function checkServer() {
 
 // The title is a link to the upload page. Clicking it there again starts a fresh upload screen.
 const brand = document.getElementById("brand");
-brand.innerHTML = `<a href="#/" class="brand-link" title="Back to upload">${icons.cube} SEM 3D surfaces</a>`;
+brand.innerHTML = `<a href="#/" class="brand-link" title="${NAME}: ${TAGLINE}. Back to upload" aria-label="${NAME}, back to upload">${logoFull()}</a>`;
 brand.querySelector("a").addEventListener("click", (e) => {
   const here = location.hash.replace(/^#/, "") || "/";
   if (here === "/") { e.preventDefault(); route(); }

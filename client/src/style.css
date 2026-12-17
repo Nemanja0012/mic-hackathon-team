@@ -80,6 +80,7 @@ main { flex: 1; width: 100%; padding: 1.4rem 2rem 2rem; display: flex; flex-dire
 .box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 1.1rem 1.3rem; box-shadow: 0 1px 2px var(--shadow); }
 .box h2 { font-size: 1rem; margin: 0 0 0.8rem; display: flex; align-items: center; gap: 0.5rem; }
 .grid-2 { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
+.grid-2.single { grid-template-columns: minmax(0, 1fr); }
 .grid-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 1rem; align-items: start; }
 
 /* S2 / S3 switch */
@@ -286,3 +287,9 @@ main:has(.run-summary) { padding: .6rem 1rem; gap: .6rem; min-height: 0; }
 .lightbox .lb-prev { left: 0.8rem; top: 50%; transform: translateY(-50%); }
 .lightbox .lb-next { right: 0.8rem; top: 50%; transform: translateY(-50%); }
 .panels .col { display: flex; flex-direction: column; gap: 0.8rem; min-width: 0; }
+
+/* SEMBLE logo in the top bar (the bar is dark in both themes, so the wordmark is white with an orange BLE) */
+header h1 .brand-link { gap: 0.6rem; }
+.logo-mark { flex: none; display: block; }
+.logo-word { font-size: 1.55rem; font-weight: 800; letter-spacing: 0.02em; line-height: 1; color: #fff; display: inline-flex; }
+.logo-ble { color: #f26a1b; }
