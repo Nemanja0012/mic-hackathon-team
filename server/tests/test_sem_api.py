@@ -73,7 +73,7 @@ def test_each_task_runs_only_its_default(client, offline):
     from app.sem_api import _with_params, load_presets, locked_solver
     s2 = {a["name"]: a for a in client.get("/api/sem/algorithms?stage=s2").json()["algorithms"]}
     assert list(s2) == ["s2_cd_liza_diameterj", "s2_tin_fast"]                                     # "offered"
-    assert s2["s2_tin_fast"]["label"] == "S2 Team Balls" and s2["s2_cd_liza_diameterj"]["label"] == "S2 Silk Paper"
+    assert s2["s2_tin_fast"]["label"] == "S2 Tin Balls" and s2["s2_cd_liza_diameterj"]["label"] == "S2 Silk Paper"
     assert all(a["default"] for a in s2.values())
     presets = load_presets()["s2"]
     assert [presets[t]["solver"] for t in ("S2-a", "S2-b", "S2-c", "S2-d")] == ["s2_tin_fast"] * 2 + ["s2_cd_liza_diameterj"] * 2

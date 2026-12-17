@@ -21,7 +21,7 @@ Each task runs one fixed solver. `solution.py` picks it from `session.task`:
 
 | Task | Specimen | Solver (name in our app) | Folder |
 |---|---|---|---|
-| S2-a, S2-b | tin balls | S2 Team Balls | [`solvers/s2_tin_fast`](solvers/s2_tin_fast) |
+| S2-a, S2-b | tin balls | S2 Tin Balls | [`solvers/s2_tin_fast`](solvers/s2_tin_fast) |
 | S2-c, S2-d | silk paper | S2 Silk Paper | [`solvers/s2_cd_liza_diameterj`](solvers/s2_cd_liza_diameterj) |
 | S3-a to S3-d | spheres, cubes, fracture, pollen | S3 3D | [`solvers/s3_unified`](solvers/s3_unified) |
 
@@ -45,7 +45,7 @@ Our web app runs the same solver for each task (`server/app/presets.json`). A te
 
 ## Methods
 
-### S2-a, S2-b: tin balls (S2 Team Balls)
+### S2-a, S2-b: tin balls (S2 Tin Balls)
 
 Classical image processing, no learning. A scan of InLens frames at small frame size finds the focus on the carbon
 substrate. On S2-b the stigmators are set from five images. The substrate is a plane from focus. The balls are

@@ -7,7 +7,7 @@
 
 Both use only the session and its SmartSEM calls (session.twin Get / Set / Execute / Grab / stage moves).
 Each task runs one fixed solver, the same as the app (server/app/presets.json):
-- S2-a, S2-b: S2 Team Balls, solvers/s2_tin_fast (substrate from focus, balls as spheres from the aBSD sum);
+- S2-a, S2-b: S2 Tin Balls, solvers/s2_tin_fast (substrate from focus, balls as spheres from the aBSD sum);
 - S2-c, S2-d: S2 Silk Paper, solvers/s2_cd_liza_diameterj (multidetector stack, DiameterJ-style pore floor fill);
 - S3-a to S3-d: S3 3D, solvers/s3_unified (Teodora's tilt series: 28 views, RoMa matching, fused point cloud).
 S3 3D uses the pretrained RoMa and DINOv2 weights (downloaded on the first run, about 1.5 GB; not trained here) and
@@ -104,7 +104,7 @@ def _ensure_min_aperture(twin):
     return um
 
 
-# The solver each task runs, as in the app (server/app/presets.json): S2 Team Balls, S2 Silk Paper, S3 3D.
+# The solver each task runs, as in the app (server/app/presets.json): S2 Tin Balls, S2 Silk Paper, S3 3D.
 S2_SOLVERS = {"S2-a": "s2_tin_fast", "S2-b": "s2_tin_fast",
               "S2-c": "s2_cd_liza_diameterj", "S2-d": "s2_cd_liza_diameterj"}
 S3_SOLVER = "s3_unified"

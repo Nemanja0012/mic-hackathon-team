@@ -34,7 +34,7 @@ SURVEY_ZOOM = {"S2-a": 2.5, "S2-b": 3.0}   # survey field = task field x this
 
 class S2TinFast:
     name = "s2_tin_fast"
-    label = "S2 Team Balls"
+    label = "S2 Tin Balls"
     tasks = ("S2-a", "S2-b")
     params = {"scan_rate": 0, "scout_rate": 0, "survey": "S2-a", "estimate_stigmators": True, "focus_ds": 8, "survey_zoom": 0.0, "stig_rate": 3, "rate_b": 2}
 

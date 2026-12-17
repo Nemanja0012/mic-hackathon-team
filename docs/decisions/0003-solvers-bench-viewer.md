@@ -165,7 +165,7 @@ separately and ask the organizers which backend and clock the secret seeds use.
 ### Run mode: start a solver (v0)
 
 A form: task, seed, params (defaults from the solver class). The solver is fixed by the task (server/app/presets.json:
-S2-a and S2-b run S2 Team Balls (`s2_tin_fast`), S2-c and S2-d run S2 Silk Paper (`s2_cd_liza_diameterj`), every S3 task
+S2-a and S2-b run S2 Tin Balls (`s2_tin_fast`), S2-c and S2-d run S2 Silk Paper (`s2_cd_liza_diameterj`), every S3 task
 runs S3 3D (`s3_unified`)); there is no solver dropdown. It starts a bench run in the web app's
 existing worker pool, on the harness, and opens the result screen of the new run. Heavy runs go through a queue
 of width one on the team server (8 GB: an S3 frame alone can take 1.9 GB). Only registered solvers can be started,
