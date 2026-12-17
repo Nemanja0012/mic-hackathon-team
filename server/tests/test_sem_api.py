@@ -28,7 +28,7 @@ def test_presets_follow_the_challenge_tasks(client, offline):
         q = p["s3"][task]
         assert (q["sample"], q["region_um"], q["tau_nm"]) == (T["specimen"], T["roi_um"], T["tau_nm"])
     got = {q["task"]: q for q in client.get("/api/sem/presets?stage=s3").json()["presets"]}
-    assert got["S3-b"]["params"]["views"] == "0:0,30:0,60:0,45:90" and got["S3-b"]["params"]["relief_um"] == 10.0
+    assert all(got[t]["solver"] == "s3_unified" for t in S3_TASKS)          # Teodora's unified pipeline, its own defaults
     assert client.get("/api/sem/presets?stage=s9").status_code == 400
 
 
